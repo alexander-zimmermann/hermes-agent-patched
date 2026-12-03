@@ -8,11 +8,28 @@ index 0000000000000..a892d21ad7c1d
 @@ -0,0 +1,2 @@
 +alexander-zimmermann
 +# stt: ask whisper-1 for json so a metering proxy sees its usage
+diff --git a/speech/transcription/cloud.py b/speech/transcription/cloud.py
+index 7e52dbdaf5f03..ec7b3fd347bcc 100644
+--- a/speech/transcription/cloud.py
++++ b/speech/transcription/cloud.py
+@@ -152,9 +152,9 @@ def _run(client):
+         from openai import APIStatusError
+ 
+         def _create_transcription(path: str):
+-            create_kwargs: dict[str, Any] = {
+-                "model": model_name, "response_format": "text" if model_name == "whisper-1" else "json",
+-            }
++            # json for every model: only it carries the usage (whisper-1's audio seconds) a metering
++            # proxy in front of the endpoint bills by, and every OpenAI-compatible server answers it.
++            create_kwargs: dict[str, Any] = {"model": model_name, "response_format": "json"}
+             if language:
+                 # gpt-transcribe takes a ``languages`` list and rejects the legacy field.
+                 if model_name == "gpt-transcribe":
 diff --git a/tests/tools/test_managed_media_gateways.py b/tests/tools/test_managed_media_gateways.py
-index 7651925b9d2f8..5f040a72f1fdf 100644
+index 571c419b545a4..5b2e2f6c1ec53 100644
 --- a/tests/tools/test_managed_media_gateways.py
 +++ b/tests/tools/test_managed_media_gateways.py
-@@ -260,10 +260,14 @@ def test_openai_tts_accepts_openai_api_key_as_direct_fallback(monkeypatch, tmp_p
+@@ -263,10 +263,14 @@ def test_openai_tts_accepts_openai_api_key_as_direct_fallback(monkeypatch, tmp_p
      assert captured["close_calls"] == 1
  
  
@@ -29,7 +46,7 @@ index 7651925b9d2f8..5f040a72f1fdf 100644
      monkeypatch.setenv("HERMES_HOME", str(tmp_path))
      # The managed audio route is the stored "nous" selection (strict model);
      # a stored "openai" selection now means direct credentials only.
-@@ -283,8 +287,9 @@ def test_transcription_uses_model_specific_response_formats(monkeypatch, tmp_pat
+@@ -286,8 +290,9 @@ def test_transcription_uses_model_specific_response_formats(monkeypatch, tmp_pat
  
      whisper_result = transcription_tools.transcribe_audio(str(audio_path), model="whisper-1")
      assert whisper_result["success"] is True
@@ -40,20 +57,3 @@ index 7651925b9d2f8..5f040a72f1fdf 100644
      assert whisper_capture["close_calls"] == 1
  
      json_capture = {}
-diff --git a/tools/transcription_cloud.py b/tools/transcription_cloud.py
-index b54514ae29fc3..8534aa1c41aaf 100644
---- a/tools/transcription_cloud.py
-+++ b/tools/transcription_cloud.py
-@@ -151,9 +151,9 @@ def _run(client):
-         from openai import APIStatusError
- 
-         def _create_transcription(path: str):
--            create_kwargs: dict[str, Any] = {
--                "model": model_name, "response_format": "text" if model_name == "whisper-1" else "json",
--            }
-+            # json for every model: only it carries the usage (whisper-1's audio seconds) a metering
-+            # proxy in front of the endpoint bills by, and every OpenAI-compatible server answers it.
-+            create_kwargs: dict[str, Any] = {"model": model_name, "response_format": "json"}
-             if language:
-                 # gpt-transcribe takes a ``languages`` list and rejects the legacy field.
-                 if model_name == "gpt-transcribe":

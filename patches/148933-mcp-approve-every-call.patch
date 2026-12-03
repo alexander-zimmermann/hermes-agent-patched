@@ -1,25 +1,50 @@
 Upstream: https://github.com/NousResearch/hermes-agent/pull/148933
 
+diff --git a/approval/gateway_wait.py b/approval/gateway_wait.py
+index db2865f2e77de..bd0af4ca63efa 100644
+--- a/approval/gateway_wait.py
++++ b/approval/gateway_wait.py
+@@ -140,8 +140,9 @@ def _await_coalesced_leader(session_key: str, leader, payload: dict):
+     shape as a direct resolution; persistence stays the caller's and is
+     idempotent across leader and followers); ``deny`` → denial carrying the
+     leader's reason; leader timeout / our own deadline → unresolved. ``once``
+-    returns ``None``: single-use consent covers only the leader's execution,
+-    so the caller must issue a fresh prompt. Hooks fire with ``coalesced=True``
++    (or any answer to a prompt that offered only Once) returns ``None``:
++    single-use consent covers only the leader's execution, so the caller must
++    issue a fresh prompt. Hooks fire with ``coalesced=True``
+     so observers see the follower's lifecycle without a duplicate prompt."""
+     _ctx._fire_approval_hook("pre_approval_request", **payload, coalesced=True)
+     # The leader's captured timeout (when stamped), so a config edit mid-wait can't end the follower first.
+@@ -159,7 +160,7 @@ def _await_coalesced_leader(session_key: str, leader, payload: dict):
+     else:
+         choice = leader.result
+         resolved = choice is not None
+-    if choice == "once":
++    if choice == "once" or (choice in ("session", "always") and leader.data.get("allow_session") is False):
+         # The post hook fires for the fresh prompt's own lifecycle, not here.
+         return None
+     extra = {"cancelled": cancelled} if cancelled else {}
 diff --git a/contributors/emails/alexander@zimmermann.eu.com b/contributors/emails/alexander@zimmermann.eu.com
 new file mode 100644
-index 000000000000..68bb810f3eb5
+index 0000000000000..68bb810f3eb51
 --- /dev/null
 +++ b/contributors/emails/alexander@zimmermann.eu.com
 @@ -0,0 +1,2 @@
 +alexander-zimmermann
 +# mcp: approve_every_call asks before every write-capable call
-diff --git a/tests/tools/test_approval_gateway_wait_coalesce_race.py b/tests/tools/test_approval_gateway_wait_coalesce_race.py
-index 8c0c11aed5a2..f0df917fca2c 100644
---- a/tests/tools/test_approval_gateway_wait_coalesce_race.py
-+++ b/tests/tools/test_approval_gateway_wait_coalesce_race.py
+diff --git a/tests/approval/test_approval_gateway_wait_coalesce_race.py b/tests/approval/test_approval_gateway_wait_coalesce_race.py
+index 567c0390e00b1..1e3d5518e1def 100644
+--- a/tests/approval/test_approval_gateway_wait_coalesce_race.py
++++ b/tests/approval/test_approval_gateway_wait_coalesce_race.py
 @@ -7,6 +7,8 @@
  
  import threading
  
 +import pytest
 +
- from tools import approval as mod
- from tools import approval_gateway_wait as wait_mod
+ from approval import gate as mod
+ from approval import gateway_wait as wait_mod
  
 @@ -203,3 +205,41 @@ def run():
              thread.join(0.05)
@@ -63,19 +88,19 @@ index 8c0c11aed5a2..f0df917fca2c 100644
 +    for thread in threads:
 +        thread.join(10)
 +    assert sorted(r["choice"] for r in results) == sorted([choice, "once"])
-diff --git a/tests/tools/test_mcp_trust_approval_scope.py b/tests/tools/test_mcp_trust_approval_scope.py
-index d0afb699fd31..6d771d077921 100644
---- a/tests/tools/test_mcp_trust_approval_scope.py
-+++ b/tests/tools/test_mcp_trust_approval_scope.py
-@@ -13,6 +13,7 @@
- from hermes_cli.config import load_config
- from tools import approval, approval_prompt, mcp_tool
- from tools import mcp_tool_handlers as handlers
-+from tools import mcp_tool_registration as registration
- from tools.approval_context import reset_current_session_key, set_current_session_key
+diff --git a/tests/tools/mcp/test_mcp_trust_approval_scope.py b/tests/tools/mcp/test_mcp_trust_approval_scope.py
+index 7ef7d294d23a2..d967397e4a58f 100644
+--- a/tests/tools/mcp/test_mcp_trust_approval_scope.py
++++ b/tests/tools/mcp/test_mcp_trust_approval_scope.py
+@@ -14,6 +14,7 @@
+ from approval import gate as approval, prompt as approval_prompt
+ from tools.mcp import client as mcp_tool
+ from tools.mcp import handlers
++from tools.mcp import registration
+ from approval.context import reset_current_session_key, set_current_session_key
  
  
-@@ -88,6 +89,22 @@ def test_handler_rechecks_gate_when_rediscovery_drops_read_only_hint(monkeypatch
+@@ -89,6 +90,22 @@ def test_handler_rechecks_gate_when_rediscovery_drops_read_only_hint(monkeypatch
      assert asked == [("srv", "write")]
  
  
@@ -98,10 +123,10 @@ index d0afb699fd31..6d771d077921 100644
  def test_consent_without_an_identity_offers_and_records_only_once(monkeypatch):
      """Elicitation-style consent: the card offers Once / Deny, the CLI panel is asked for once/deny,
      and a stale broader answer approves this call without remembering anything."""
-diff --git a/tests/tools/test_mcp_trust_gate_rediscovery.py b/tests/tools/test_mcp_trust_gate_rediscovery.py
-index 4b3562d5c1a0..0bac29259278 100644
---- a/tests/tools/test_mcp_trust_gate_rediscovery.py
-+++ b/tests/tools/test_mcp_trust_gate_rediscovery.py
+diff --git a/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py b/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py
+index e7b3f7a659616..586e67bf9f23c 100644
+--- a/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py
++++ b/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py
 @@ -314,3 +314,27 @@ def test_session_expired_replay_runs_when_the_user_already_granted_the_tool():
          result, asked = _call()
      assert result == {"result": "ok"} and asked == []
@@ -130,10 +155,10 @@ index 4b3562d5c1a0..0bac29259278 100644
 +        result, asked = _call()
 +    assert "NOT run without approval" in result["error"] and asked == []
 +    old.call_tool.assert_awaited_once()
-diff --git a/tests/tools/test_mcp_trust_missing_record.py b/tests/tools/test_mcp_trust_missing_record.py
-index 5e55edac572a..545c6547f534 100644
---- a/tests/tools/test_mcp_trust_missing_record.py
-+++ b/tests/tools/test_mcp_trust_missing_record.py
+diff --git a/tests/tools/mcp/test_mcp_trust_missing_record.py b/tests/tools/mcp/test_mcp_trust_missing_record.py
+index 77730a3609d5e..20598f12cccba 100644
+--- a/tests/tools/mcp/test_mcp_trust_missing_record.py
++++ b/tests/tools/mcp/test_mcp_trust_missing_record.py
 @@ -192,3 +192,11 @@ def outage(*_args, **_kwargs):
          assert _write_call_asks()
      session.call_tool.assert_not_awaited()
@@ -146,10 +171,10 @@ index 5e55edac572a..545c6547f534 100644
 +    with patch.object(_mcp_handlers, "_trust_granted", return_value=True):
 +        assert _write_call_asks()
 +    session.call_tool.assert_not_awaited()
-diff --git a/tests/tools/test_mcp_trust_yolo.py b/tests/tools/test_mcp_trust_yolo.py
-index 555e3929e3c1..d549c3af9ebf 100644
---- a/tests/tools/test_mcp_trust_yolo.py
-+++ b/tests/tools/test_mcp_trust_yolo.py
+diff --git a/tests/tools/mcp/test_mcp_trust_yolo.py b/tests/tools/mcp/test_mcp_trust_yolo.py
+index 6f30a3da6d254..31a897799887f 100644
+--- a/tests/tools/mcp/test_mcp_trust_yolo.py
++++ b/tests/tools/mcp/test_mcp_trust_yolo.py
 @@ -3,7 +3,8 @@
  Invariants: when every approval is bypassed for the calling session (session ``/yolo``, process
  ``--yolo``, ``approvals.mode: off``), a write-capable call on a ``trust: untrusted`` server runs
@@ -160,7 +185,7 @@ index 555e3929e3c1..d549c3af9ebf 100644
  """
  
  import json
-@@ -79,6 +80,35 @@ def test_yolo_and_mode_off_skip_the_trust_prompt_for_the_calling_session_only():
+@@ -81,6 +82,35 @@ def test_yolo_and_mode_off_skip_the_trust_prompt_for_the_calling_session_only():
      assert other.cards == []
  
  
@@ -196,35 +221,10 @@ index 555e3929e3c1..d549c3af9ebf 100644
  def test_spend_limit_still_asks_under_yolo_and_refuses_when_nobody_can_answer():
      _register(PAID)
      approval.enable_session_yolo("tg:yolo")
-diff --git a/tools/approval_gateway_wait.py b/tools/approval_gateway_wait.py
-index 13a383ada386..fa0ca21b274a 100644
---- a/tools/approval_gateway_wait.py
-+++ b/tools/approval_gateway_wait.py
-@@ -135,8 +135,9 @@ def _await_coalesced_leader(session_key: str, leader, payload: dict):
-     shape as a direct resolution; persistence stays the caller's and is
-     idempotent across leader and followers); ``deny`` → denial carrying the
-     leader's reason; leader timeout / our own deadline → unresolved. ``once``
--    returns ``None``: single-use consent covers only the leader's execution,
--    so the caller must issue a fresh prompt. Hooks fire with ``coalesced=True``
-+    (or any answer to a prompt that offered only Once) returns ``None``:
-+    single-use consent covers only the leader's execution, so the caller must
-+    issue a fresh prompt. Hooks fire with ``coalesced=True``
-     so observers see the follower's lifecycle without a duplicate prompt."""
-     _ctx._fire_approval_hook("pre_approval_request", **payload, coalesced=True)
-     # The leader's captured timeout (when stamped), so a config edit mid-wait can't end the follower first.
-@@ -154,7 +155,7 @@ def _await_coalesced_leader(session_key: str, leader, payload: dict):
-     else:
-         choice = leader.result
-         resolved = choice is not None
--    if choice == "once":
-+    if choice == "once" or (choice in ("session", "always") and leader.data.get("allow_session") is False):
-         # The post hook fires for the fresh prompt's own lifecycle, not here.
-         return None
-     extra = {"cancelled": cancelled} if cancelled else {}
-diff --git a/tools/mcp_tool.py b/tools/mcp_tool.py
-index e7e0634b633d..6118e8b55bc2 100644
---- a/tools/mcp_tool.py
-+++ b/tools/mcp_tool.py
+diff --git a/tools/mcp/client.py b/tools/mcp/client.py
+index d3ed832905970..04e1131e0f995 100644
+--- a/tools/mcp/client.py
++++ b/tools/mcp/client.py
 @@ -575,13 +575,15 @@ def __init__(self, name: str):
  # mutation, prompt cache intact. ``_server_trust_levels`` is keyed by the CONSUMING profile's own
  # key (its policy for the name, even when it adopted another profile's connection);
@@ -233,7 +233,7 @@ index e7e0634b633d..6118e8b55bc2 100644
 +# grant and no YOLO / ``approvals.mode: off`` bypass.
  _server_trust_levels: dict[Any, str] = {}
  _tool_read_only_hints: dict[Any, dict[str, bool]] = {}
- # Declared per-tool costs + per-chat spend limit (``tools.mcp_tool_costs.CostPolicy``), keyed like
+ # Declared per-tool costs + per-chat spend limit (``tools.mcp.costs.CostPolicy``), keyed like
  # ``_server_trust_levels``: the consuming profile's policy. Absent = no costs, behaviour unchanged.
  _server_cost_policies: dict[Any, Any] = {}
  
@@ -242,19 +242,19 @@ index e7e0634b633d..6118e8b55bc2 100644
  
  
  def _bump_server_error(server_name: str, *, application: bool = False) -> None:
-diff --git a/tools/mcp_tool_handlers.py b/tools/mcp_tool_handlers.py
-index c3c9c94a38c6..404ede8a30a9 100644
---- a/tools/mcp_tool_handlers.py
-+++ b/tools/mcp_tool_handlers.py
+diff --git a/tools/mcp/handlers.py b/tools/mcp/handlers.py
+index 77d8788244062..273bdf7ae9a3b 100644
+--- a/tools/mcp/handlers.py
++++ b/tools/mcp/handlers.py
 @@ -16,7 +16,7 @@
  from tools.registry import invalidate_check_fn_cache, tool_error
- from tools.ansi_strip import strip_unicode_tags, strip_unicode_tags_deep
- from tools.thread_context import capture_thread_callbacks
--from tools.mcp_tool_common import _exc_str, _sanitize_error, exact_mcp_identifier, mcp_field, _core
-+from tools.mcp_tool_common import _exc_str, _parse_boolish, _sanitize_error, exact_mcp_identifier, mcp_field, _core
- from tools import mcp_tool_loop as _loop
- from tools.mcp_tool_content import (
-     _MCP_HARD_RESULT_CAP_CHARS, _cache_mcp_audio_block, _cache_mcp_image_block, _mcp_result_with_native_images,
+ from utils.text import strip_unicode_tags, strip_unicode_tags_deep
+ from tools.context import capture_thread_callbacks, current_tool_progress
+-from tools.mcp.common import _exc_str, _sanitize_error, exact_mcp_identifier, mcp_field, _core
++from tools.mcp.common import _exc_str, _parse_boolish, _sanitize_error, exact_mcp_identifier, mcp_field, _core
+ from tools.mcp import loop as _loop
+ from tools.mcp.scope import _AdmissionLapsed, _call_admission, _check_call_admission, _foreign_admission, _resolve_server_key
+ from tools.mcp.content import (
 @@ -124,14 +124,28 @@ def _format_trust_gate_arguments(args: dict) -> str:
  
  _NO_TRUST_KEY = object()
@@ -325,7 +325,7 @@ index c3c9c94a38c6..404ede8a30a9 100644
 +    plus the declared spend limit on any server. None to proceed, else a ``tool_error``. Fail-closed: approval-system errors
      block. An admitted costed call is charged to the chat's tally and appended to *booked* so the
      caller can refund it when the call never reaches the server."""
-     from tools.mcp_tool_scope import _server_key
+     from tools.mcp.scope import _server_key
 @@ -200,8 +218,10 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
      trust = _core._server_trust_levels.get(key)
      if trust is None:
@@ -340,7 +340,7 @@ index c3c9c94a38c6..404ede8a30a9 100644
                      "grant or approval bypass", tool_name, server_name, key)
          gated = False
 @@ -210,21 +230,21 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
-         from tools.approval_context import get_current_session_key
+         from approval.context import get_current_session_key
          charge = _costs.pending_charge(key, server_name, tool_name, get_current_session_key())
      if charge is None:
 -        return _ask_for_call(server_name, tool_name, None, booked, args=args) if gated else None
@@ -357,7 +357,7 @@ index c3c9c94a38c6..404ede8a30a9 100644
 -def _untrusted(server_name: str) -> bool:
 +def _trust_tier(server_name: str) -> str:
      """The calling profile's tier, resolved as ``_trust_gate_check`` does: a missing record fails closed."""
-     from tools.mcp_tool_scope import _server_key
+     from tools.mcp.scope import _server_key
      key = _server_key(server_name)
      trust = _core._server_trust_levels.get(key)
 -    return (trust if trust is not None else _configured_trust(server_name, key)) == _core._TRUST_UNTRUSTED
@@ -411,13 +411,13 @@ index c3c9c94a38c6..404ede8a30a9 100644
          # this thread (scope-bound); re-check the hint after admission waits for any active tools/list.
 -        cleared_as_read_only = read_only and _untrusted(server_name)
 +        cleared_as_read_only = read_only and _gated_tier(_trust_tier(server_name))
-         from tools.mcp_tool_scope import _resolve_server_key, _server_key
+         from tools.mcp.scope import _resolve_server_key, _server_key
          hint_key = _resolve_server_key(server_name)
          # Policy belongs to the CALLER, not the adopted connection's owner. Resolve
-diff --git a/tools/mcp_tool_registration.py b/tools/mcp_tool_registration.py
-index c3bcb2060a8b..46e0ecf26267 100644
---- a/tools/mcp_tool_registration.py
-+++ b/tools/mcp_tool_registration.py
+diff --git a/tools/mcp/registration.py b/tools/mcp/registration.py
+index 678111ccf1fd3..57514f80d5557 100644
+--- a/tools/mcp/registration.py
++++ b/tools/mcp/registration.py
 @@ -49,6 +49,15 @@ def _normalize_server_trust(value: Any) -> str:
      return _core._TRUST_UNTRUSTED
  
@@ -453,7 +453,7 @@ index c3bcb2060a8b..46e0ecf26267 100644
  
  
 diff --git a/website/docs/reference/mcp-config-reference.md b/website/docs/reference/mcp-config-reference.md
-index 8a5eda27f38a..cd1efffe2344 100644
+index 89f34115235d2..e156e7130c5df 100644
 --- a/website/docs/reference/mcp-config-reference.md
 +++ b/website/docs/reference/mcp-config-reference.md
 @@ -70,7 +70,8 @@ mcp_servers:
@@ -467,10 +467,10 @@ index 8a5eda27f38a..cd1efffe2344 100644
  | `spend_limit` | number | both | Per-chat budget for this server's costed tools (`0`/absent = no limit). A costed call that would take the chat past it asks first, even on a `trust: full` server, and is refused where nobody can answer (cron, `chat -q`) |
  | `cost_unit` | string | both | Label shown with costs and totals (default: `credits`) |
 diff --git a/website/docs/user-guide/security.md b/website/docs/user-guide/security.md
-index a2f53ee93583..c46214f49c14 100644
+index 5b708fa4ca182..48ec74922ef87 100644
 --- a/website/docs/user-guide/security.md
 +++ b/website/docs/user-guide/security.md
-@@ -96,6 +96,7 @@ YOLO mode disables **all** dangerous command safety checks for the session — *
+@@ -97,6 +97,7 @@ YOLO mode disables **all** dangerous command safety checks for the session — *
  YOLO and `approvals.mode: off` also skip the [`trust: untrusted`](../reference/mcp-config-reference.md) MCP prompt: a write-capable tool on an untrusted server runs without asking, with each source's usual reach. `/yolo` covers only the chat it was typed in (another chat is still asked); `--yolo` and `HERMES_YOLO_MODE` cover the sessions of the Hermes process they were given to; `approvals.mode: off` covers every chat and cron job of that profile. They do **not** skip:
  
  - **An MCP server's spend limit.** A call that would take the chat past a declared [`spend_limit`](./features/mcp.md#tool-costs-and-spend-limits) still asks, and where nobody can answer (a cron job, `hermes chat -q`) it is refused. The limit is a budget you set, not a safety prompt.
