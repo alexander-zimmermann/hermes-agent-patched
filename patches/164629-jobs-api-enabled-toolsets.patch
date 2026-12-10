@@ -1,18 +1,33 @@
 Upstream: https://github.com/NousResearch/hermes-agent/pull/164629
 
-diff --git a/contributors/emails/alexander@zimmermann.eu.com b/contributors/emails/alexander@zimmermann.eu.com
-new file mode 100644
-index 0000000000000..93aa7404ce77a
---- /dev/null
-+++ b/contributors/emails/alexander@zimmermann.eu.com
-@@ -0,0 +1,2 @@
-+alexander-zimmermann
-+# gateway: Jobs API takes enabled_toolsets on create and update
+
+diff --git a/apps/docs/content/en/user-guide/features/api-server.md b/apps/docs/content/en/user-guide/features/api-server.md
+index 7d2fad3aca6c0ccdaa8e948fedf52bc43f5664d6..38df231fe94b5815bcf98ef77e1305bc9170c520 100644
+--- a/apps/docs/content/en/user-guide/features/api-server.md
++++ b/apps/docs/content/en/user-guide/features/api-server.md
+@@ -688,6 +688,8 @@ List all scheduled jobs.
+ 
+ Create a new scheduled job. Body accepts the same shape as `hermes cron` — prompt, schedule, skills, provider override, delivery target. A script job takes `script` (a path under `~/.hermes/scripts/`), optionally `workdir`, and `no_agent: true` when the script's stdout is the job's output and no model runs.
+ 
++`enabled_toolsets` (a list of toolset names) gives the job its own toolset allowlist instead of the `cron` platform's, as described in [Toolsets available to cron jobs](./cron.md#toolsets-available-to-cron-jobs). `["web", "file"]` gives the job those two toolsets. MCP servers follow the list too: name one (`github` or `mcp-github`) and the job gets only the servers it names, name none and it keeps every enabled server, add `no_mcp` and it gets none. `[]` is stored as `[]` — the job's agent gets no tools at all, MCP servers included. Leave the field out and the job gets the `cron` platform's toolsets. A value that is not a list is a `400`.
++
+ ### GET /api/jobs/\{job_id\}
+ 
+ Fetch a single job's definition and last-run state.
+@@ -696,6 +698,8 @@ Fetch a single job's definition and last-run state.
+ 
+ Update fields on an existing job (prompt, schedule, script, no_agent, etc.). Partial updates are merged.
+ 
++`enabled_toolsets` replaces the job's toolset allowlist: a list sets it, `[]` leaves the job with no tools, and `null` lifts the restriction so the job gets the `cron` platform's toolsets again. A body without the field leaves the stored allowlist alone.
++
+ ### DELETE /api/jobs/\{job_id\}
+ 
+ Remove a job. Also cancels any in-flight run.
 diff --git a/gateway/platforms/api_server.py b/gateway/platforms/api_server.py
-index 12f4bb4..58aa9b3 100644
+index 555ca24f14b6100db14bf265e068e89347c0dd4d..8fb3ffde0c87e9447eca12b754b98928aa20d42c 100644
 --- a/gateway/platforms/api_server.py
 +++ b/gateway/platforms/api_server.py
-@@ -3262,7 +3262,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
+@@ -3243,7 +3243,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
      # Update whitelist — prevents clients injecting arbitrary keys.
      _UPDATE_ALLOWED_FIELDS = {
          "name", "schedule", "prompt", "deliver", "skills", "skill", "repeat", "enabled", "timezone",
@@ -22,7 +37,7 @@ index 12f4bb4..58aa9b3 100644
      _MAX_NAME_LENGTH = 200
      _MAX_PROMPT_LENGTH = 5000
 diff --git a/gateway/platforms/api_server_cron_jobs.py b/gateway/platforms/api_server_cron_jobs.py
-index b551e97..d9696a2 100644
+index bff47f080822224f9ef2c9bdae2e313a9c6005d9..0e048dc04f100680689079ee11db8f45e3ca8b10 100644
 --- a/gateway/platforms/api_server_cron_jobs.py
 +++ b/gateway/platforms/api_server_cron_jobs.py
 @@ -62,7 +62,7 @@ async def handle_create_job(adapter, request: web.Request) -> web.Response:
@@ -35,10 +50,10 @@ index b551e97..d9696a2 100644
                  kwargs[key] = body[key]
          if body.get("no_agent"):
 diff --git a/tests/gateway/test_api_server_jobs.py b/tests/gateway/test_api_server_jobs.py
-index 6a632e4a8b479..8fca207e544de 100644
+index efa153bd7c8417962955ef0aa4d87e8f989b4300..afa0bd6a8c37013c7a63a654637a1fc1d7ae8ce5 100644
 --- a/tests/gateway/test_api_server_jobs.py
 +++ b/tests/gateway/test_api_server_jobs.py
-@@ -303,6 +303,103 @@ async def test_an_invalid_value_is_a_400_like_post_and_leaves_the_job(
+@@ -450,6 +450,103 @@ class TestUpdateJob:
          assert jobs.get_job(job["id"]).get("timezone") == job.get("timezone")
  
  
@@ -142,25 +157,3 @@ index 6a632e4a8b479..8fca207e544de 100644
  # ---------------------------------------------------------------------------
  # 13. test_delete_job
  # ---------------------------------------------------------------------------
-diff --git a/website/docs/user-guide/features/api-server.md b/website/docs/user-guide/features/api-server.md
-index 82c591d3afadd..877dd1fddf552 100644
---- a/website/docs/user-guide/features/api-server.md
-+++ b/website/docs/user-guide/features/api-server.md
-@@ -688,6 +688,8 @@ List all scheduled jobs.
- 
- Create a new scheduled job. Body accepts the same shape as `hermes cron` — prompt, schedule, skills, provider override, delivery target.
- 
-+`enabled_toolsets` (a list of toolset names) gives the job its own toolset allowlist instead of the `cron` platform's, as described in [Toolsets available to cron jobs](./cron.md#toolsets-available-to-cron-jobs). `["web", "file"]` gives the job those two toolsets. MCP servers follow the list too: name one (`github` or `mcp-github`) and the job gets only the servers it names, name none and it keeps every enabled server, add `no_mcp` and it gets none. `[]` is stored as `[]` — the job's agent gets no tools at all, MCP servers included. Leave the field out and the job gets the `cron` platform's toolsets. A value that is not a list is a `400`.
-+
- ### GET /api/jobs/\{job_id\}
- 
- Fetch a single job's definition and last-run state.
-@@ -696,6 +698,8 @@ Fetch a single job's definition and last-run state.
- 
- Update fields on an existing job (prompt, schedule, etc.). Partial updates are merged.
- 
-+`enabled_toolsets` replaces the job's toolset allowlist: a list sets it, `[]` leaves the job with no tools, and `null` lifts the restriction so the job gets the `cron` platform's toolsets again. A body without the field leaves the stored allowlist alone.
-+
- ### DELETE /api/jobs/\{job_id\}
- 
- Remove a job. Also cancels any in-flight run.
