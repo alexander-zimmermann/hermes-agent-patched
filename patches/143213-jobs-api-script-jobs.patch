@@ -1,18 +1,41 @@
 Upstream: https://github.com/NousResearch/hermes-agent/pull/143213
 
+
+diff --git a/apps/docs/content/en/user-guide/features/api-server.md b/apps/docs/content/en/user-guide/features/api-server.md
+index 58489cff0bf7b2e896965a23389aa0a048422aa2..7d2fad3aca6c0ccdaa8e948fedf52bc43f5664d6 100644
+--- a/apps/docs/content/en/user-guide/features/api-server.md
++++ b/apps/docs/content/en/user-guide/features/api-server.md
+@@ -686,7 +686,7 @@ List all scheduled jobs.
+ 
+ ### POST /api/jobs
+ 
+-Create a new scheduled job. Body accepts the same shape as `hermes cron` — prompt, schedule, skills, provider override, delivery target.
++Create a new scheduled job. Body accepts the same shape as `hermes cron` — prompt, schedule, skills, provider override, delivery target. A script job takes `script` (a path under `~/.hermes/scripts/`), optionally `workdir`, and `no_agent: true` when the script's stdout is the job's output and no model runs.
+ 
+ ### GET /api/jobs/\{job_id\}
+ 
+@@ -694,7 +694,7 @@ Fetch a single job's definition and last-run state.
+ 
+ ### PATCH /api/jobs/\{job_id\}
+ 
+-Update fields on an existing job (prompt, schedule, etc.). Partial updates are merged.
++Update fields on an existing job (prompt, schedule, script, no_agent, etc.). Partial updates are merged.
+ 
+ ### DELETE /api/jobs/\{job_id\}
+ 
 diff --git a/contributors/emails/alexander@zimmermann.eu.com b/contributors/emails/alexander@zimmermann.eu.com
 new file mode 100644
-index 0000000000000..1709dae70a91d
+index 0000000000000000000000000000000000000000..1709dae70a91dbb991bc9a37d53fed6b2aafb9a9
 --- /dev/null
 +++ b/contributors/emails/alexander@zimmermann.eu.com
 @@ -0,0 +1,2 @@
 +alexander-zimmermann
 +# gateway: Jobs API takes script, no_agent and workdir on create and update
 diff --git a/gateway/platforms/api_server.py b/gateway/platforms/api_server.py
-index 6d68ecafc75eb..dd4de072dbf12 100644
+index 278a63957bc844c182b2b1e016ee7e78d8347934..555ca24f14b6100db14bf265e068e89347c0dd4d 100644
 --- a/gateway/platforms/api_server.py
 +++ b/gateway/platforms/api_server.py
-@@ -3239,7 +3239,10 @@ async def _handle_session_model_lock(self, request: web.Request) -> web.Response
+@@ -3241,7 +3241,10 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
  
      _JOB_ID_RE = re.compile(r"[a-f0-9]{12}")
      # Update whitelist — prevents clients injecting arbitrary keys.
@@ -24,7 +47,7 @@ index 6d68ecafc75eb..dd4de072dbf12 100644
      _MAX_NAME_LENGTH = 200
      _MAX_PROMPT_LENGTH = 5000
  
-@@ -3300,45 +3303,8 @@ async def _handle_list_jobs(self, request: web.Request) -> web.Response:
+@@ -3302,45 +3305,8 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
  
      async def _handle_create_job(self, request: web.Request) -> web.Response:
          """POST /api/jobs — create a new cron job."""
@@ -60,7 +83,7 @@ index 6d68ecafc75eb..dd4de072dbf12 100644
 -                kwargs["skills"] = skills
 -            if repeat is not None:
 -                kwargs["repeat"] = repeat
--            return web.json_response({"job": _cron_create(**kwargs)})
+-            return web.json_response({"job": _cron_create(**kwargs)}) if _cron_create is not None else self._cron_error_response(RuntimeError("Cron module not available"))
 -        except _CronSchedulerRegistrationError as e:
 -            return web.json_response(e.to_dict(), status=424)
 -        except ValueError as e:
@@ -73,7 +96,7 @@ index 6d68ecafc75eb..dd4de072dbf12 100644
      async def _handle_get_job(self, request: web.Request) -> web.Response:
          """GET /api/jobs/{job_id} — get a single cron job."""
 diff --git a/gateway/platforms/api_server_cron_jobs.py b/gateway/platforms/api_server_cron_jobs.py
-index 6a59c0cb3d9c4..bff47f0808222 100644
+index 6a59c0cb3d9c422eedc59dc84a1bcf597650a824..bff47f080822224f9ef2c9bdae2e313a9c6005d9 100644
 --- a/gateway/platforms/api_server_cron_jobs.py
 +++ b/gateway/platforms/api_server_cron_jobs.py
 @@ -1,4 +1,5 @@
@@ -167,10 +190,10 @@ index 6a59c0cb3d9c4..bff47f0808222 100644
  
  
 diff --git a/tests/gateway/test_api_server_jobs.py b/tests/gateway/test_api_server_jobs.py
-index 6a632e4a8b479..efa153bd7c841 100644
+index 6a632e4a8b479eeac5ca786466a758b39941c651..efa153bd7c8417962955ef0aa4d87e8f989b4300 100644
 --- a/tests/gateway/test_api_server_jobs.py
 +++ b/tests/gateway/test_api_server_jobs.py
-@@ -154,6 +154,95 @@ async def test_a_job_created_through_the_dashboard_peer_route_names_its_creator(
+@@ -154,6 +154,95 @@ class TestCreateJob:
                  assert mock_create.call_args[1]["origin"]["peer_principal"] == "usr_abc"
  
  
@@ -266,7 +289,7 @@ index 6a632e4a8b479..efa153bd7c841 100644
      @pytest.mark.asyncio
      async def test_create_job_reports_saved_but_unregistered(self, adapter):
          """A failed external registration is a structured partial failure."""
-@@ -275,6 +364,64 @@ async def test_update_job_rejects_unknown_fields(self, adapter):
+@@ -275,6 +364,64 @@ class TestUpdateJob:
                  assert "evil_field" not in sanitized
                  assert "__proto__" not in sanitized
  
@@ -331,25 +354,3 @@ index 6a632e4a8b479..efa153bd7c841 100644
  
      @pytest.mark.asyncio
      @pytest.mark.parametrize("patch_body", [
-diff --git a/website/docs/user-guide/features/api-server.md b/website/docs/user-guide/features/api-server.md
-index 82c591d3afadd..7c59e3f216510 100644
---- a/website/docs/user-guide/features/api-server.md
-+++ b/website/docs/user-guide/features/api-server.md
-@@ -686,7 +686,7 @@ List all scheduled jobs.
- 
- ### POST /api/jobs
- 
--Create a new scheduled job. Body accepts the same shape as `hermes cron` — prompt, schedule, skills, provider override, delivery target.
-+Create a new scheduled job. Body accepts the same shape as `hermes cron` — prompt, schedule, skills, provider override, delivery target. A script job takes `script` (a path under `~/.hermes/scripts/`), optionally `workdir`, and `no_agent: true` when the script's stdout is the job's output and no model runs.
- 
- ### GET /api/jobs/\{job_id\}
- 
-@@ -694,7 +694,7 @@ Fetch a single job's definition and last-run state.
- 
- ### PATCH /api/jobs/\{job_id\}
- 
--Update fields on an existing job (prompt, schedule, etc.). Partial updates are merged.
-+Update fields on an existing job (prompt, schedule, script, no_agent, etc.). Partial updates are merged.
- 
- ### DELETE /api/jobs/\{job_id\}
- 

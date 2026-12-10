@@ -5,8 +5,8 @@ set -euo pipefail
 patches=$1
 tree=$2
 
-# The image needs neither tests, the docs site, nor the contributor map (each of our PRs adds the same file).
-skip=(--exclude='tests/*' --exclude='website/*' --exclude='contributors/*')
+# The image needs neither tests, the docs site (apps/docs since v1.0.0), nor the contributor map (each of our PRs adds the same file).
+skip=(--exclude='tests/*' --exclude='website/*' --exclude='apps/docs/*' --exclude='contributors/*')
 
 cd "$tree"
 for p in "$patches"/*.patch; do

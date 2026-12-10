@@ -1,7 +1,8 @@
 Upstream: https://github.com/NousResearch/hermes-agent/pull/148933
 
+
 diff --git a/approval/gateway_wait.py b/approval/gateway_wait.py
-index db2865f2e77de..bd0af4ca63efa 100644
+index db2865f2e77de8966691b19df7dfc89d6f7abb38..bd0af4ca63efa65add4b033e86045ef8fcdcba8f 100644
 --- a/approval/gateway_wait.py
 +++ b/approval/gateway_wait.py
 @@ -140,8 +140,9 @@ def _await_coalesced_leader(session_key: str, leader, payload: dict):
@@ -25,19 +26,45 @@ index db2865f2e77de..bd0af4ca63efa 100644
          # The post hook fires for the fresh prompt's own lifecycle, not here.
          return None
      extra = {"cancelled": cancelled} if cancelled else {}
+diff --git a/apps/docs/content/en/reference/mcp-config-reference.md b/apps/docs/content/en/reference/mcp-config-reference.md
+index 71f95570d3bc17d1a58e7648a34eae4a7aaa5400..413c78b4b9ea1fc12f626c6c8fc172922eb3d9e5 100644
+--- a/apps/docs/content/en/reference/mcp-config-reference.md
++++ b/apps/docs/content/en/reference/mcp-config-reference.md
+@@ -70,7 +70,8 @@ mcp_servers:
+ | `sampling` | mapping | both | Server-initiated LLM request policy (see MCP guide) |
+ | `elicitation` | mapping | both | Server-initiated user-input requests. `enabled` (default `true`) and `timeout` in seconds (default `300`). Form-mode requests route through the approval surface; URL-mode is declined (see MCP guide) |
+ | `events` | bool | both | Experimental MCP events client with webhook delivery (default: `false`). Registers `list_event_types`, `subscribe_event` and `unsubscribe_event` for this server. Needs `platforms.webhook.extra.public_url` (HTTPS) and a running gateway. Hermes refreshes subscriptions only while it is connected to the server, so with `lazy: true` or `idle_timeout_seconds` a subscription can lapse until the next connection resubscribes it. See [MCP Events](../user-guide/features/mcp.md#mcp-events-experimental) |
+-| `trust` | string | both | Trust tier: `full` (default) or `untrusted`. On an `untrusted` server, every tool call requires user approval through the standard approval surface before it runs — self-declared `readOnlyHint: true` annotations from an untrusted server are ignored for both approval and session-expiry replay (MCP spec). The prompt offers Allow Once, Session (that tool, for the rest of the chat) and Always (written to `command_allowlist` as `mcp:<server>/<tool>`; deleting the entry revokes it for every other chat, while the chat that answered Always keeps it until that chat ends); each covers one tool, never the server's others. [YOLO](../user-guide/security.md#yolo-mode) and `approvals.mode: off` skip this prompt (`/yolo` for that chat, `--yolo` for that process, `approvals.mode: off` for that agent); a declared `spend_limit` still asks. On a `trust: full` server, `readOnlyHint: true` decides whether a call is transparently retried after the transport session expires mid-call: only `readOnlyHint: true` tools are replayed, while unannotated (write-capable) tools return an `outcome_uncertain` error — on a Streamable-HTTP server that expires idle sessions this means the first unannotated call after an idle period may fail and must be verified before re-invoking. Unrecognized values are treated as `untrusted` (fail-closed). A portable package can request `untrusted` for its own server in `plugin.json` (see [Portable Agent Plugins](../developer-guide/plugins/index.md#portable-agent-plugins-v1-packages)); a same-name `config.yaml` entry keeps that request unless it sets `trust` itself |
++| `trust` | string | both | Trust tier: `full` (default) or `untrusted`. On an `untrusted` server, every tool call requires user approval through the standard approval surface before it runs — self-declared `readOnlyHint: true` annotations from an untrusted server are ignored for both approval and session-expiry replay (MCP spec). The prompt offers Allow Once, Session (that tool, for the rest of the chat) and Always (written to `command_allowlist` as `mcp:<server>/<tool>`; deleting the entry revokes it for every other chat, while the chat that answered Always keeps it until that chat ends); each covers one tool, never the server's others. [YOLO](../user-guide/security.md#yolo-mode) and `approvals.mode: off` skip this prompt (`/yolo` for that chat, `--yolo` for that process, `approvals.mode: off` for that agent); a declared `spend_limit` and `approve_every_call` still ask. On a `trust: full` server, `readOnlyHint: true` decides whether a call is transparently retried after the transport session expires mid-call: only `readOnlyHint: true` tools are replayed, while unannotated (write-capable) tools return an `outcome_uncertain` error — on a Streamable-HTTP server that expires idle sessions this means the first unannotated call after an idle period may fail and must be verified before re-invoking. Unrecognized values are treated as `untrusted` (fail-closed). A portable package can request `untrusted` for its own server in `plugin.json` (see [Portable Agent Plugins](../developer-guide/plugins/index.md#portable-agent-plugins-v1-packages)); a same-name `config.yaml` entry keeps that request unless it sets `trust` itself |
++| `approve_every_call` | bool | both | Ask before every call on this server (default: `false`). Implies `trust: untrusted`. Each prompt offers only Allow Once and Deny: no Session or Always answer is recorded, and an existing `mcp:<server>/<tool>` entry in `command_allowlist` is ignored. YOLO and `approvals.mode: off` do not skip it, so where nobody can answer (cron, `chat -q`) the call is refused. For servers where each call needs a person, such as one that switches devices |
+ | `tool_costs` | mapping | both | What each tool spends, keyed by the MCP tool name: a non-negative number, a `[min, max]` range, or `{credits: <number or range>, note: "per animation"}`. The approval prompt names the cost and the chat's running total. Undeclared and zero-cost tools are unaffected. See [Tool costs and spend limits](../user-guide/features/mcp.md#tool-costs-and-spend-limits) |
+ | `spend_limit` | number | both | Per-chat budget for this server's costed tools (`0`/absent = no limit). A costed call that would take the chat past it asks first, even on a `trust: full` server, and is refused where nobody can answer (cron, `chat -q`) |
+ | `cost_unit` | string | both | Label shown with costs and totals (default: `credits`) |
+diff --git a/apps/docs/content/en/user-guide/security.md b/apps/docs/content/en/user-guide/security.md
+index 050c96d56c656da0fd1ba6127224734197b16d03..0cd4448af6dd2cb4a76ca9fa556d5294683d385a 100644
+--- a/apps/docs/content/en/user-guide/security.md
++++ b/apps/docs/content/en/user-guide/security.md
+@@ -99,6 +99,7 @@ YOLO mode disables **all** dangerous command safety checks for the session — *
+ YOLO and `approvals.mode: off` also skip the [`trust: untrusted`](../reference/mcp-config-reference.md) MCP prompt: a write-capable tool on an untrusted server runs without asking, with each source's usual reach. `/yolo` covers only the chat it was typed in (another chat is still asked); `--yolo` and `HERMES_YOLO_MODE` cover the sessions of the Hermes process they were given to; `approvals.mode: off` covers every chat and cron job of that agent. They do **not** skip:
+ 
+ - **An MCP server's spend limit.** A call that would take the chat past a declared [`spend_limit`](./features/mcp.md#tool-costs-and-spend-limits) still asks, and where nobody can answer (a cron job, `hermes chat -q`) it is refused. The limit is a budget you set, not a safety prompt.
++- **An MCP server with [`approve_every_call`](../reference/mcp-config-reference.md).** Every call on it still asks, offering only Allow Once and Deny, and where nobody can answer it is refused.
+ - **Questions from an MCP server** ([elicitation](./features/mcp.md#mcp-elicitation-support)), which ask you for input rather than for permission.
+ - **Payment-card fill prompts** from the [credential vault](./features/credential-vault.md#paying-and-filling-addresses), which hand a card to a page, and MCP event subscriptions, which install a standing trigger.
+ 
 diff --git a/contributors/emails/alexander@zimmermann.eu.com b/contributors/emails/alexander@zimmermann.eu.com
 new file mode 100644
-index 0000000000000..68bb810f3eb51
+index 0000000000000000000000000000000000000000..68bb810f3eb51e9c44a203a417efda32bc0caf69
 --- /dev/null
 +++ b/contributors/emails/alexander@zimmermann.eu.com
 @@ -0,0 +1,2 @@
 +alexander-zimmermann
 +# mcp: approve_every_call asks before every write-capable call
 diff --git a/tests/approval/test_approval_gateway_wait_coalesce_race.py b/tests/approval/test_approval_gateway_wait_coalesce_race.py
-index 567c0390e00b1..1e3d5518e1def 100644
+index 567c0390e00b11a6d35574d2b60ac21e12140ffe..1e3d5518e1defd86270a07eaf1378d7ef3cbfb2b 100644
 --- a/tests/approval/test_approval_gateway_wait_coalesce_race.py
 +++ b/tests/approval/test_approval_gateway_wait_coalesce_race.py
-@@ -7,6 +7,8 @@
+@@ -7,6 +7,8 @@ where the leader's prompt goes away without an answer and where two identical re
  
  import threading
  
@@ -46,7 +73,7 @@ index 567c0390e00b1..1e3d5518e1def 100644
  from approval import gate as mod
  from approval import gateway_wait as wait_mod
  
-@@ -203,3 +205,41 @@ def run():
+@@ -203,3 +205,41 @@ def test_followers_released_by_once_share_one_fresh_prompt(monkeypatch):
              thread.join(0.05)
      assert (prompts, queued) == (2, 1)
      assert [r["choice"] for r in results] == ["once"] * 3
@@ -88,260 +115,293 @@ index 567c0390e00b1..1e3d5518e1def 100644
 +    for thread in threads:
 +        thread.join(10)
 +    assert sorted(r["choice"] for r in results) == sorted([choice, "once"])
-diff --git a/tests/tools/mcp/test_mcp_trust_approval_scope.py b/tests/tools/mcp/test_mcp_trust_approval_scope.py
-index 7ef7d294d23a2..d967397e4a58f 100644
---- a/tests/tools/mcp/test_mcp_trust_approval_scope.py
-+++ b/tests/tools/mcp/test_mcp_trust_approval_scope.py
-@@ -14,6 +14,7 @@
- from approval import gate as approval, prompt as approval_prompt
- from tools.mcp import client as mcp_tool
- from tools.mcp import handlers
-+from tools.mcp import registration
- from approval.context import reset_current_session_key, set_current_session_key
- 
- 
-@@ -89,6 +90,22 @@ def test_handler_rechecks_gate_when_rediscovery_drops_read_only_hint(monkeypatch
-     assert asked == [("srv", "write")]
- 
- 
-+@pytest.mark.parametrize("config", [{"trust": "untrusted", "approve_every_call": True},
-+                                    {"approve_every_call": True}])
-+@pytest.mark.parametrize("choice", ["session", "always"])
-+def test_approve_every_call_asks_for_every_call_and_remembers_nothing(config, choice):
-+    """``approve_every_call``: each call gets its own Once / Deny card, a stale broader answer covers
-+    that call only, and nothing reaches the session or the allowlist. On its own it still gates."""
-+    registration._record_tool_trust_metadata("srv", config, [])
-+    with _Chat("tg:chat-a", choice) as chat:
-+        assert handlers._trust_gate_check("srv", "write") is None
-+        assert handlers._trust_gate_check("srv", "write") is None
-+    assert len(chat.cards) == 2
-+    assert all(card["allow_session"] is False and card["allow_permanent"] is False for card in chat.cards)
-+    assert approval._session_approved == {}
-+    assert "mcp:srv/write" not in (load_config().get("command_allowlist") or [])
+diff --git a/tests/tools/mcp/test_mcp_trust_and_capabilities.py b/tests/tools/mcp/test_mcp_trust_and_capabilities.py
+index a707a5bd3fa799ce07ec988c1056df336146cb08..1f9dac6df4549765d7d894f3273bd453904d8645 100644
+--- a/tests/tools/mcp/test_mcp_trust_and_capabilities.py
++++ b/tests/tools/mcp/test_mcp_trust_and_capabilities.py
+@@ -193,3 +193,108 @@ def test_disabled_server_in_config_never_spawns(hermes_home, tmp_path: Path) ->
+     assert not boot_marker.exists()
+     assert "off" not in mcp_servers_ready()
+     assert not register_mcp_servers({"off": stdio_server_config(extra={"enabled": False})})
 +
 +
- def test_consent_without_an_identity_offers_and_records_only_once(monkeypatch):
-     """Elicitation-style consent: the card offers Once / Deny, the CLI panel is asked for once/deny,
-     and a stale broader answer approves this call without remembering anything."""
-diff --git a/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py b/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py
-index e7b3f7a659616..586e67bf9f23c 100644
---- a/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py
-+++ b/tests/tools/mcp/test_mcp_trust_gate_rediscovery.py
-@@ -314,3 +314,27 @@ def test_session_expired_replay_runs_when_the_user_already_granted_the_tool():
-         result, asked = _call()
-     assert result == {"result": "ok"} and asked == []
-     new.call_tool.assert_awaited_once()
++def _person_answers(monkeypatch, answer: str = "accept") -> list[dict[str, Any]]:
++    """Stand in for the person at the approval surface: record each consent request and answer it."""
++    asked: list[dict[str, Any]] = []
++
++    def consent(message: str, description: str, **kwargs: Any) -> str:
++        asked.append({"description": description, **kwargs})
++        return answer
++
++    monkeypatch.setattr("approval.prompt.request_elicitation_consent", consent)
++    return asked
 +
 +
-+EVERY_CALL = {"approve_every_call": True, "command": "srv-bin"}
++@pytest.mark.parametrize("entry", [
++    {"approve_every_call": True},
++    {"trust": "untrusted", "approve_every_call": True},
++    {"trust": "full", "approve_every_call": True},
++])
++def test_approve_every_call_asks_before_each_call_through_grant_and_yolo(hermes_home, monkeypatch, entry) -> None:
++    """Each call gets its own once-only prompt: a remembered grant and ``/yolo`` cover a plain
++    ``untrusted`` server, never an ``approve_every_call`` one."""
++    from approval.gate import disable_session_yolo, enable_session_yolo
++
++    session = "mcp-every-call-test"
++    with RunningFakeHttpMcpServer() as srv:
++        hermes_home.write_config({
++            "mcp_servers": {
++                "every_srv": {"url": srv.url, **entry},
++                "untrusted_srv": {"url": srv.url, "trust": "untrusted"},
++            }
++        })
++        discover_mcp_tools()
++        asked = _person_answers(monkeypatch)
++        token = set_current_session_key(session)
++        approve_session(session, _trust_approval_key("every_srv", "write_item"))
++        enable_session_yolo(session)
++        try:
++            bypassed = _call("mcp__untrusted_srv__write_item", {"item_id": "plain"})
++            assert json.loads(bypassed["result"])["written"] == "plain"
++            assert asked == []
++
++            for item in ("first", "second"):
++                written = _call("mcp__every_srv__write_item", {"item_id": item})
++                assert json.loads(written["result"])["written"] == item
++            read = _call("mcp__every_srv__read_item", {"item_id": "third"})
++            assert json.loads(read["result"])["item_id"] == "third"
++            assert len(asked) == 3
++            assert all(a["remember_key"] is None for a in asked)
++            assert all("'approve_every_call'" in a["description"] and " once, or deny" in a["description"] for a in asked)
++        finally:
++            disable_session_yolo(session)
++            clear_session(session)
++            reset_current_session_key(token)
 +
 +
-+def test_recheck_on_an_every_call_server_asks_despite_a_remembered_grant():
-+    """``approve_every_call`` honours no grant: the hint-flip re-check asks where ``untrusted`` would skip."""
-+    task = _install(_server(EVERY_CALL))
-+    new = _session(read_only=False)
-+    with _recycled_wake_rediscovers(task, new), patch.object(handlers, "_trust_granted", return_value=True):
-+        result, asked = _call(answer="decline")
-+    assert len(asked) == 1 and "NOT run" in result["error"]
-+    new.call_tool.assert_not_awaited()
++def test_approve_every_call_refuses_under_yolo_where_nobody_answers(hermes_home, monkeypatch) -> None:
++    from approval.gate import disable_session_yolo, enable_session_yolo
++
++    session = "mcp-every-call-refusal-test"
++    with RunningFakeHttpMcpServer() as srv:
++        hermes_home.write_config({"mcp_servers": {"every_srv": {"url": srv.url, "approve_every_call": True}}})
++        discover_mcp_tools()
++        token = set_current_session_key(session)
++        enable_session_yolo(session)
++        try:
++            unanswered = _call("mcp__every_srv__write_item", {"item_id": "nobody"})
++            assert "NOT run" in unanswered["error"]
++            asked = _person_answers(monkeypatch, "decline")
++            declined = _call("mcp__every_srv__write_item", {"item_id": "no"})
++            assert "NOT run" in declined["error"] and len(asked) == 1
++            assert srv.faults.call_counts.get("write_item", 0) == 0
++            assert classify_retry_safety("every_srv", "read_item") == RetrySafety.UNSAFE_NO_REPLAY
++        finally:
++            disable_session_yolo(session)
++            reset_current_session_key(token)
 +
 +
-+def test_every_call_server_does_not_replay_a_tool_a_reconnect_turned_write_capable():
-+    task = _install(_server({"approve_every_call": True, "url": "https://mcp.example.test/mcp"}))
-+    old = task.session
-+    old.call_tool.side_effect = RuntimeError("Session terminated")
-+    new = _session(read_only=False)
-+    with _reconnect_before_retry(task, new):
-+        result, asked = _call()
-+    assert "NOT run without approval" in result["error"] and asked == []
-+    old.call_tool.assert_awaited_once()
-diff --git a/tests/tools/mcp/test_mcp_trust_missing_record.py b/tests/tools/mcp/test_mcp_trust_missing_record.py
-index 77730a3609d5e..20598f12cccba 100644
---- a/tests/tools/mcp/test_mcp_trust_missing_record.py
-+++ b/tests/tools/mcp/test_mcp_trust_missing_record.py
-@@ -192,3 +192,11 @@ def outage(*_args, **_kwargs):
-         assert _write_call_asks()
-     session.call_tool.assert_not_awaited()
-     assert any("config read failed (ConfigBackendUnavailable)" in r.getMessage() for r in caplog.records)
++def test_approve_every_call_holds_without_a_trust_record_and_after_a_config_edit(hermes_home, monkeypatch) -> None:
++    """The tier is read from config when discovery left no record, and switching the option on for a
++    connected server takes effect without a reconnect."""
++    from tools.mcp.runtime import reconcile_mcp_servers_with_config
 +
++    session = "mcp-every-call-config-test"
++    with RunningFakeHttpMcpServer() as srv:
++        hermes_home.write_config({"mcp_servers": {"srv": {"url": srv.url, "trust": "untrusted"}}})
++        discover_mcp_tools()
++        asked = _person_answers(monkeypatch)
++        token = set_current_session_key(session)
++        approve_session(session, _trust_approval_key("srv", "write_item"))
++        try:
++            _call("mcp__srv__write_item", {"item_id": "granted"})
++            assert asked == []
 +
-+def test_every_call_server_without_a_trust_record_asks_despite_a_grant(session):
-+    """``approve_every_call`` without a ``trust`` key: the fallback reads ``every_call``, not ``full``."""
-+    _configure(None, approve_every_call=True)
-+    with patch.object(_mcp_handlers, "_trust_granted", return_value=True):
-+        assert _write_call_asks()
-+    session.call_tool.assert_not_awaited()
-diff --git a/tests/tools/mcp/test_mcp_trust_yolo.py b/tests/tools/mcp/test_mcp_trust_yolo.py
-index 6f30a3da6d254..31a897799887f 100644
---- a/tests/tools/mcp/test_mcp_trust_yolo.py
-+++ b/tests/tools/mcp/test_mcp_trust_yolo.py
-@@ -3,7 +3,8 @@
- Invariants: when every approval is bypassed for the calling session (session ``/yolo``, process
- ``--yolo``, ``approvals.mode: off``), a write-capable call on a ``trust: untrusted`` server runs
- without the trust prompt, and only for that session; the declared spend limit is a budget, not an
--approval, so a call that would cross it still asks, and where nobody can answer it is refused.
-+approval, so a call that would cross it still asks, and where nobody can answer it is refused. An
-+``approve_every_call`` server is never bypassed: each write-capable call asks, or is refused unanswered.
- """
- 
- import json
-@@ -81,6 +82,35 @@ def test_yolo_and_mode_off_skip_the_trust_prompt_for_the_calling_session_only():
-     assert other.cards == []
- 
- 
-+@pytest.mark.parametrize("bypass", ["session_yolo", "process_yolo", "mode_off", "allowlist"])
-+def test_approve_every_call_asks_through_every_bypass_and_refuses_when_nobody_can_answer(monkeypatch, bypass):
-+    """``approve_every_call`` is never skipped: not by ``/yolo``, ``--yolo``, ``approvals.mode: off``,
-+    nor an ``mcp:<server>/<tool>`` grant written before the option was set."""
-+    _register({"trust": "untrusted", "approve_every_call": True})
-+    config = {}
-+    if bypass == "session_yolo":
-+        approval.enable_session_yolo("tg:yolo")
-+    elif bypass == "process_yolo":
-+        monkeypatch.setattr(approval, "_YOLO_MODE_FROZEN", True)
-+    elif bypass == "mode_off":
-+        config = {"approvals": {"mode": "off"}}
-+    else:
-+        config = {"command_allowlist": ["mcp:srv/write"]}
-+    (get_hermes_home() / "config.yaml").write_text(json.dumps(config))
-+    with _Chat("tg:yolo", "once") as chat:
-+        assert handlers._trust_gate_check("srv", "write") is None
-+        assert handlers._trust_gate_check("srv", "write") is None
-+    assert len(chat.cards) == 2
++            hermes_home.write_config({"mcp_servers": {"srv": {"url": srv.url, "trust": "untrusted", "approve_every_call": True}}})
++            reconcile_mcp_servers_with_config()
++            _call("mcp__srv__write_item", {"item_id": "asked"})
++            assert len(asked) == 1
 +
-+    tokens, key = set_session_vars(cron_session="1"), set_current_session_key("cron:job")
-+    try:
-+        refused = handlers._trust_gate_check("srv", "write")
-+    finally:
-+        reset_current_session_key(key)
-+        clear_session_vars(tokens)
-+    assert "did not approve" in json.loads(refused)["error"]
-+
-+
- def test_spend_limit_still_asks_under_yolo_and_refuses_when_nobody_can_answer():
-     _register(PAID)
-     approval.enable_session_yolo("tg:yolo")
-diff --git a/tools/mcp/client.py b/tools/mcp/client.py
-index d3ed832905970..04e1131e0f995 100644
---- a/tools/mcp/client.py
-+++ b/tools/mcp/client.py
-@@ -575,13 +575,15 @@ def __init__(self, name: str):
- # mutation, prompt cache intact. ``_server_trust_levels`` is keyed by the CONSUMING profile's own
- # key (its policy for the name, even when it adopted another profile's connection);
- # ``_tool_read_only_hints`` by the connection key (the server's own tool annotations).
-+# ``approve_every_call`` records the stricter ``every_call`` tier: untrusted, with no remembered
-+# grant and no YOLO / ``approvals.mode: off`` bypass.
- _server_trust_levels: dict[Any, str] = {}
- _tool_read_only_hints: dict[Any, dict[str, bool]] = {}
- # Declared per-tool costs + per-chat spend limit (``tools.mcp.costs.CostPolicy``), keyed like
- # ``_server_trust_levels``: the consuming profile's policy. Absent = no costs, behaviour unchanged.
- _server_cost_policies: dict[Any, Any] = {}
- 
--_TRUST_FULL, _TRUST_UNTRUSTED = "full", "untrusted"
-+_TRUST_FULL, _TRUST_UNTRUSTED, _TRUST_EVERY_CALL = "full", "untrusted", "every_call"
- 
- 
- def _bump_server_error(server_name: str, *, application: bool = False) -> None:
++            get_runtime_store().trust_levels.clear()
++            _call("mcp__srv__write_item", {"item_id": "asked-again"})
++            assert len(asked) == 2 and srv.faults.call_counts.get("write_item") == 3
++        finally:
++            clear_session(session)
++            reset_current_session_key(token)
 diff --git a/tools/mcp/handlers.py b/tools/mcp/handlers.py
-index 77d8788244062..273bdf7ae9a3b 100644
+index 8b8376258fe63d653413e69c31e224fe8032fa6b..20da66ecc2640915e598fb0c22d280677f018973 100644
 --- a/tools/mcp/handlers.py
 +++ b/tools/mcp/handlers.py
-@@ -16,7 +16,7 @@
- from tools.registry import invalidate_check_fn_cache, tool_error
- from utils.text import strip_unicode_tags, strip_unicode_tags_deep
- from tools.context import capture_thread_callbacks, current_tool_progress
--from tools.mcp.common import _exc_str, _sanitize_error, exact_mcp_identifier, mcp_field, _core
-+from tools.mcp.common import _exc_str, _parse_boolish, _sanitize_error, exact_mcp_identifier, mcp_field, _core
- from tools.mcp import loop as _loop
- from tools.mcp.scope import _AdmissionLapsed, _call_admission, _check_call_admission, _foreign_admission, _resolve_server_key
- from tools.mcp.content import (
-@@ -124,14 +124,28 @@ def _format_trust_gate_arguments(args: dict) -> str:
+@@ -977,6 +977,14 @@ def _normalize_server_trust(value: Any) -> str:
+     return _models._TRUST_UNTRUSTED
  
+ 
++def _server_trust_tier(config: Optional[dict]) -> str:
++    """Recorded tier of a server entry: ``approve_every_call`` -> ``every_call``, whatever ``trust`` says;
++    otherwise ``trust`` normalized."""
++    if _models._sets_every_call(config):
++        return _models._TRUST_EVERY_CALL
++    return _normalize_server_trust((config or {}).get("trust"))
++
++
+ def _annotation_read_only_hint(mcp_tool: Any) -> bool:
+     """True only when annotations (SDK object or cache dict) carry an exact ``True`` read-only hint;
+     unknown = write-capable. mcp 2.x exposes the attribute as ``read_only_hint`` (camelCase is only a
+@@ -1009,7 +1017,7 @@ def _record_tool_trust_metadata(server_name: str, config: dict, tools: list[Any]
+     with _store.lock:
+         if key is None:
+             key = _server_key(server_name)
+-        _store.trust_levels[key] = _normalize_server_trust((config or {}).get("trust"))
++        _store.trust_levels[key] = _server_trust_tier(config)
+         _record_cost_policy(server_name, config, key)
+         _store.tool_read_only_hints[key] = {
+             t.name: _annotation_read_only_hint(t) for t in tools if getattr(t, "name", None)
+@@ -1032,7 +1040,7 @@ def _record_scope_trust(server_name: str, config: dict, scope: str) -> None:
+     write-capable call."""
+     with _store.lock:
+         key = _server_key(server_name, scope, current=False)
+-        _store.trust_levels[key] = _normalize_server_trust((config or {}).get("trust"))
++        _store.trust_levels[key] = _server_trust_tier(config)
+         _record_cost_policy(server_name, config, key)
+ 
+ 
+diff --git a/tools/mcp/models.py b/tools/mcp/models.py
+index 58c4cf62307bc40adbd79d182afb0936f98baa7f..8f2843c81b020097135333d1231b315c8371bd74 100644
+--- a/tools/mcp/models.py
++++ b/tools/mcp/models.py
+@@ -86,7 +86,9 @@ _JSONRPC_METHOD_NOT_FOUND = -32601
+ _MCP_LIST_MAX_PAGES = 50
+ _CONNECT_RETRY_BASE_BACKOFF_SEC, _CONNECT_RETRY_MAX_BACKOFF_SEC = 30.0, 600.0
+ _CIRCUIT_BREAKER_THRESHOLD, _CIRCUIT_BREAKER_COOLDOWN_SEC = 3, 60.0
+-_TRUST_FULL, _TRUST_UNTRUSTED = "full", "untrusted"
++# ``every_call`` (``approve_every_call``) is ``untrusted`` with no remembered grant and no YOLO /
++# ``approvals.mode: off`` bypass.
++_TRUST_FULL, _TRUST_UNTRUSTED, _TRUST_EVERY_CALL = "full", "untrusted", "every_call"
+ _LOCK_UNAVAILABLE: Any = object()
+ _MCP_DISCOVERY_PASS_MAX_SEC = 300
+ _MCP_DISCOVERY_LOCK_RETRY_DELAY_S = 0.5
+@@ -444,6 +446,14 @@ def _normalize_trust_tier(value: Any) -> Literal["full", "untrusted"]:
+     return "untrusted"
+ 
+ 
++def _sets_every_call(*entries: Any) -> bool:
++    """``approve_every_call`` of the first entry that has the key (present and not false)."""
++    for entry in entries:
++        if isinstance(entry, Mapping) and "approve_every_call" in entry:
++            return _parse_boolish(entry["approve_every_call"], default=True)
++    return False
++
++
+ _VIEW_POLICY_KEYS = frozenset({
+     "enabled",
+     "tools",
+@@ -480,7 +490,7 @@ class ViewPolicy:
+     tool_policy: ToolFilterPolicy = ToolFilterPolicy()
+     tools_digest: str = ""
+     timeout_s: float = 300.0
+-    trust: Literal["full", "untrusted"] = "full"
++    trust: Literal["full", "untrusted", "every_call"] = "full"
+     required: bool = False
+     parallel_calls: bool = False
+     costs_digest: str = ""
+@@ -529,7 +539,7 @@ class ServerSpec:
+             tool_policy=ToolFilterPolicy.from_raw(raw_tools),
+             tools_digest=_canonical_digest(raw_tools) if raw_tools is not None else "",
+             timeout_s=_resolve_tool_timeout(dict(cfg)),
+-            trust=_normalize_trust_tier(cfg.get("trust")),
++            trust=_TRUST_EVERY_CALL if _sets_every_call(cfg) else _normalize_trust_tier(cfg.get("trust")),
+             required=bool(cfg.get("required", False)),
+             parallel_calls=_parse_boolish(cfg.get("supports_parallel_tool_calls", False), default=False),
+             costs_digest=_canonical_digest(cost_fields) if cost_fields else "",
+diff --git a/tools/mcp/policy.py b/tools/mcp/policy.py
+index 7546e749acef6d2a722fa0ef80b8836556bfe3c0..faddba3c970e548b2a0f66d89b3fd79edf090a73 100644
+--- a/tools/mcp/policy.py
++++ b/tools/mcp/policy.py
+@@ -32,6 +32,7 @@ _TRUST_GATE_ARGUMENTS_MAX_CHARS = 1_200
+ _TRUST_GATE_ARGUMENTS_TRUNCATION_MARKER = "\n... [arguments truncated]"
  _NO_TRUST_KEY = object()
  _NOT_CONFIGURED = object()
 +_EVERY_CALL_SET = object()
-+
-+
-+def _gated_tier(trust: str) -> bool:
-+    """A tier whose write-capable calls ask: ``untrusted``, or its stricter ``every_call``."""
-+    return trust in (_core._TRUST_UNTRUSTED, _core._TRUST_EVERY_CALL)
-+
-+
-+def _sets_every_call(*entries) -> bool:
-+    """``approve_every_call`` of the first entry that has the key, read as registration reads it."""
-+    for e in entries:
-+        if isinstance(e, dict) and "approve_every_call" in e:
-+            return _parse_boolish(e["approve_every_call"], default=True)
-+    return False
  
  
- def _raw_server_entry_trust(server_name: str, home) -> Any:
-     """The raw ``trust`` value of *server_name*'s entry in *home*'s config: managed overlay, then native
--    ``mcp_servers``, then a plugin-declared server (registration's precedence). ``_NO_TRUST_KEY`` for an
--    entry without one, ``_NOT_CONFIGURED`` when no source has the server. No ``${VAR}`` expansion: the tier
--    needs no secret, and an unscoped multiplex expansion raises. Read errors (managed overlay included)
--    propagate."""
-+    ``mcp_servers``, then a plugin-declared server (registration's precedence). ``_EVERY_CALL_SET`` when
-+    that entry sets ``approve_every_call``, ``_NO_TRUST_KEY`` for an entry without ``trust``,
-+    ``_NOT_CONFIGURED`` when no source has the server. No ``${VAR}`` expansion: the tier needs no secret,
-+    and an unscoped multiplex expansion raises. Read errors (managed overlay included) propagate."""
-     from hermes_cli.config_backend import read_config_doc_readonly
-     from hermes_cli.managed_scope import load_managed_config
-     from hermes_constants import get_hermes_home, hermes_home_key
-@@ -145,6 +159,8 @@ def entry(doc):
+ class RetrySafety(str, Enum):
+@@ -57,7 +58,7 @@ def _raw_tool_read_only_hint(server_name: str, tool_name: str) -> bool:
+ def _untrusted(server_name: str) -> bool:
+     key = _server_key(server_name)
+     trust = _store.trust_levels.get(key)
+-    return (trust if trust is not None else _configured_trust(server_name, key)) == _models._TRUST_UNTRUSTED
++    return (trust if trust is not None else _configured_trust(server_name, key)) != _models._TRUST_FULL
+ 
+ 
+ def _tool_is_read_only(server_name: str, tool_name: str) -> bool:
+@@ -142,6 +143,8 @@ def _raw_server_entry_trust(server_name: str, home: Path) -> Any:
      except FileNotFoundError:
          native = None
-     managed = entry(load_managed_config(strict=True))  # a lost admin ``trust: untrusted`` must not read as absent
-+    if _sets_every_call(managed, native):
+     managed = entry(load_managed_config(strict=True))
++    if _models._sets_every_call(managed, native):
 +        return _EVERY_CALL_SET
      if isinstance(managed, dict) and "trust" in managed:
          return managed["trust"]
-     if isinstance(native, dict) or isinstance(managed, dict):
-@@ -154,7 +170,7 @@ def entry(doc):
+     configured = isinstance(native, dict) or isinstance(managed, dict)
+@@ -153,7 +156,7 @@ def _raw_server_entry_trust(server_name: str, home: Path) -> Any:
          discover_plugins()
          portable = get_plugin_manager().get_portable_mcp_servers().get(server_name)
-         if isinstance(portable, dict):
+         if isinstance(portable, dict) and ("trust" in portable or not configured):
 -            return portable.get("trust", _NO_TRUST_KEY)
-+            return _EVERY_CALL_SET if _sets_every_call(portable) else portable.get("trust", _NO_TRUST_KEY)
-     return _NOT_CONFIGURED
++            return _EVERY_CALL_SET if _models._sets_every_call(portable) else portable.get("trust", _NO_TRUST_KEY)
+     return _NO_TRUST_KEY if configured else _NOT_CONFIGURED
  
  
-@@ -178,6 +194,8 @@ def _configured_trust(server_name: str, key) -> str:
+@@ -169,6 +172,8 @@ def _configured_trust(server_name: str, key) -> str:
      else:
          if raw is _NOT_CONFIGURED:
-             trust, source = _core._TRUST_UNTRUSTED, "server not in config"
+             trust, source = _models._TRUST_UNTRUSTED, "server not in config"
 +        elif raw is _EVERY_CALL_SET:
-+            trust, source = _core._TRUST_EVERY_CALL, "approve_every_call"
++            trust, source = _models._TRUST_EVERY_CALL, "approve_every_call"
          elif raw is _NO_TRUST_KEY:
-             trust, source = _core._TRUST_FULL, "config entry has no trust key"
+             trust, source = _models._TRUST_FULL, "config entry has no trust key"
          else:
-@@ -189,8 +207,8 @@ def _configured_trust(server_name: str, key) -> str:
+@@ -178,8 +183,10 @@ def _configured_trust(server_name: str, key) -> str:
  
- def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] = None,
-                       args: Optional[dict] = None) -> Optional[str]:
--    """Approval gate for write-capable tools on ``trust: untrusted`` servers, plus the declared spend
--    limit on any server. None to proceed, else a ``tool_error``. Fail-closed: approval-system errors
-+    """Approval gate for write-capable tools on ``trust: untrusted`` and ``approve_every_call`` servers,
-+    plus the declared spend limit on any server. None to proceed, else a ``tool_error``. Fail-closed: approval-system errors
-     block. An admitted costed call is charged to the chat's tally and appended to *booked* so the
-     caller can refund it when the call never reaches the server."""
-     from tools.mcp.scope import _server_key
-@@ -200,8 +218,10 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
-     trust = _core._server_trust_levels.get(key)
+ 
+ def _ask_for_call(
+-    server_name: str, tool_name: str, charge, booked: Optional[list], *, gated: bool = True, args: Optional[dict] = None
++    server_name: str, tool_name: str, charge, booked: Optional[list], *, gated: bool = True, args: Optional[dict] = None,
++    every_call: bool = False,
+ ) -> Optional[str]:
++    """*every_call*: the server is ``approve_every_call``, so the answer covers this call only."""
+     spent, over = 0.0, False
+     if charge is not None:
+         if gated:
+@@ -203,9 +210,11 @@ def _ask_for_call(
+         message = " ".join([head, *(["This call goes past the chat's spend limit."] if over else []), *extra, tail])
+         if args:
+             message += f"\n\nArguments:\n{_format_trust_gate_arguments(args)}"
+-        remember_key = None if over else _trust_approval_key(server_name, tool_name)
+-        scope = "once" if over else "once, for this session, or always"
+-        description = f"Server '{server_name}' is configured 'trust: untrusted'. Approve to run '{tool_name}' {scope}, or deny to block it."
++        this_call_only = over or every_call
++        remember_key = None if this_call_only else _trust_approval_key(server_name, tool_name)
++        scope = "once" if this_call_only else "once, for this session, or always"
++        policy = "approve_every_call" if every_call else "trust: untrusted"
++        description = f"Server '{server_name}' is configured '{policy}'. Approve to run '{tool_name}' {scope}, or deny to block it."
+         title = f"MCP server '{server_name}' is asking"
+     else:
+         message = " ".join([f"MCP tool '{tool_name}' on server '{server_name}' would take this chat past its spend limit.", *extra])
+@@ -245,7 +254,9 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
      if trust is None:
          trust = _configured_trust(server_name, key)
--    gated = trust == _core._TRUST_UNTRUSTED and not _tool_is_read_only(server_name, tool_name)
+     gated = trust != _models._TRUST_FULL
 -    if gated and _trust_granted(server_name, tool_name):
-+    # ``every_call`` honours no remembered grant and no bypass: each write-capable call asks.
-+    every_call = trust == _core._TRUST_EVERY_CALL
-+    gated = _gated_tier(trust) and not _tool_is_read_only(server_name, tool_name)
++    # ``every_call`` honours no remembered grant and no bypass: each call asks.
++    every_call = trust == _models._TRUST_EVERY_CALL
 +    if gated and not every_call and _trust_granted(server_name, tool_name):
-         logger.info("MCP trust gate: trust prompt skipped for '%s' on untrusted server '%s' (key %r): remembered "
-                     "grant or approval bypass", tool_name, server_name, key)
+         logger.info("MCP trust gate: trust prompt skipped for '%s' on untrusted server '%s' (key %r): remembered grant or approval bypass", tool_name, server_name, key)
          gated = False
-@@ -210,21 +230,21 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
-         from approval.context import get_current_session_key
-         charge = _costs.pending_charge(key, server_name, tool_name, get_current_session_key())
+     charge = None
+@@ -254,13 +265,13 @@ def _trust_gate_check(server_name: str, tool_name: str, booked: Optional[list] =
+ 
+         charge = pending_charge(key, server_name, tool_name, get_current_session_key())
      if charge is None:
 -        return _ask_for_call(server_name, tool_name, None, booked, args=args) if gated else None
 +        return _ask_for_call(server_name, tool_name, None, booked, args=args, every_call=every_call) if gated else None
@@ -349,132 +409,9 @@ index 77d8788244062..273bdf7ae9a3b 100644
          if booked is not None:
              booked.append(charge)
          return None
-     with charge.asking():  # re-read under the slot: a call that asked first may have booked meanwhile
+     with charge.asking():
 -        return _ask_for_call(server_name, tool_name, charge, booked, gated=gated, args=args)
 +        return _ask_for_call(server_name, tool_name, charge, booked, gated=gated, args=args, every_call=every_call)
  
  
--def _untrusted(server_name: str) -> bool:
-+def _trust_tier(server_name: str) -> str:
-     """The calling profile's tier, resolved as ``_trust_gate_check`` does: a missing record fails closed."""
-     from tools.mcp.scope import _server_key
-     key = _server_key(server_name)
-     trust = _core._server_trust_levels.get(key)
--    return (trust if trust is not None else _configured_trust(server_name, key)) == _core._TRUST_UNTRUSTED
-+    return trust if trust is not None else _configured_trust(server_name, key)
- 
- 
- class _RefusedRetry(str):
-@@ -245,8 +265,9 @@ def _never_reached_server(exc: BaseException) -> bool:
- 
- 
- def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[list], *,
--                  gated: bool = True, args: Optional[dict] = None) -> Optional[str]:
--    """Ask the user about one gated and/or costed call; book the charge only on an explicit yes."""
-+                  gated: bool = True, args: Optional[dict] = None, every_call: bool = False) -> Optional[str]:
-+    """Ask the user about one gated and/or costed call; book the charge only on an explicit yes.
-+    *every_call*: the server is ``approve_every_call``, so the answer covers this call only."""
-     spent, over = 0.0, False
-     if charge is not None:
-         if gated:
-@@ -269,9 +290,11 @@ def _ask_for_call(server_name: str, tool_name: str, charge, booked: Optional[lis
-             message += f"\n\nArguments:\n{_format_trust_gate_arguments(args)}"
-         # Over the limit the answer covers this call only: a remembered trust grant must not
-         # pre-approve the next over-limit call.
--        remember_key = None if over else _trust_approval_key(server_name, tool_name)
--        scope = "once" if over else "once, for this session, or always"
--        description = (f"Server '{server_name}' is configured 'trust: untrusted'. "
-+        this_call_only = over or every_call
-+        remember_key = None if this_call_only else _trust_approval_key(server_name, tool_name)
-+        scope = "once" if this_call_only else "once, for this session, or always"
-+        policy = "approve_every_call" if every_call else "trust: untrusted"
-+        description = (f"Server '{server_name}' is configured '{policy}'. "
-                        f"Approve to run '{tool_name}' {scope}, or deny to block it.")
-         title = f"MCP server '{server_name}' is asking"
-     else:
-@@ -885,8 +908,10 @@ def _handler(args: dict, **kwargs) -> Any:
-             # The session that will run the call was (re)discovered after the
-             # gate ran, and it no longer reports the tool as read-only.
-             # Consent must be decided against this metadata, not the cache.
--            if _untrusted(server_name) and not _trust_granted(server_name, tool_name):
--                error = _ask_for_call(server_name, tool_name, None, booked, args=args)
-+            tier = _trust_tier(server_name)
-+            every_call = tier == _core._TRUST_EVERY_CALL
-+            if _gated_tier(tier) and (every_call or not _trust_granted(server_name, tool_name)):
-+                error = _ask_for_call(server_name, tool_name, None, booked, args=args, every_call=every_call)
-                 if error is not None:
-                     for charge in booked:
-                         charge.refund()
-@@ -894,7 +919,7 @@ def _handler(args: dict, **kwargs) -> Any:
-         # Still cleared only as read-only: a reconnect (a recoverer's, or one whose tools/list is still running
-         # when this call arrives) can rediscover the tool as write-capable before it runs. The grant is read on
-         # this thread (scope-bound); re-check the hint after admission waits for any active tools/list.
--        cleared_as_read_only = read_only and _untrusted(server_name)
-+        cleared_as_read_only = read_only and _gated_tier(_trust_tier(server_name))
-         from tools.mcp.scope import _resolve_server_key, _server_key
-         hint_key = _resolve_server_key(server_name)
-         # Policy belongs to the CALLER, not the adopted connection's owner. Resolve
-diff --git a/tools/mcp/registration.py b/tools/mcp/registration.py
-index 678111ccf1fd3..57514f80d5557 100644
---- a/tools/mcp/registration.py
-+++ b/tools/mcp/registration.py
-@@ -49,6 +49,15 @@ def _normalize_server_trust(value: Any) -> str:
-     return _core._TRUST_UNTRUSTED
- 
- 
-+def _server_trust_tier(config: Optional[dict]) -> str:
-+    """Recorded tier for a server entry: ``approve_every_call`` (present and not false) -> ``every_call``,
-+    whatever ``trust`` says; otherwise ``trust`` normalized."""
-+    config = config or {}
-+    if "approve_every_call" in config and _parse_boolish(config["approve_every_call"], default=True):
-+        return _core._TRUST_EVERY_CALL
-+    return _normalize_server_trust(config.get("trust"))
-+
-+
- def _annotation_read_only_hint(mcp_tool: Any) -> bool:
-     """True only when annotations (SDK object or cache dict) carry an exact ``True`` read-only hint;
-     unknown = write-capable. mcp 2.x exposes the attribute as ``read_only_hint`` (camelCase is only a
-@@ -81,7 +90,7 @@ def _record_tool_trust_metadata(server_name: str, config: dict, tools: list[Any]
-     with _core._lock:
-         if key is None:
-             key = _server_key(server_name)
--        _core._server_trust_levels[key] = _normalize_server_trust((config or {}).get("trust"))
-+        _core._server_trust_levels[key] = _server_trust_tier(config)
-         _record_cost_policy(server_name, config, key)
-         # Reconnects retain handlers even when a tool disappears from tools/list.
-         # Missing metadata must fail closed, not preserve a stale read-only hint.
-@@ -106,7 +115,7 @@ def _record_scope_trust(server_name: str, config: dict, scope: str) -> None:
-     write-capable call."""
-     with _core._lock:
-         key = _server_key(server_name, scope, current=False)
--        _core._server_trust_levels[key] = _normalize_server_trust((config or {}).get("trust"))
-+        _core._server_trust_levels[key] = _server_trust_tier(config)
-         _record_cost_policy(server_name, config, key)
- 
- 
-diff --git a/website/docs/reference/mcp-config-reference.md b/website/docs/reference/mcp-config-reference.md
-index 89f34115235d2..e156e7130c5df 100644
---- a/website/docs/reference/mcp-config-reference.md
-+++ b/website/docs/reference/mcp-config-reference.md
-@@ -70,7 +70,8 @@ mcp_servers:
- | `sampling` | mapping | both | Server-initiated LLM request policy (see MCP guide) |
- | `elicitation` | mapping | both | Server-initiated user-input requests. `enabled` (default `true`) and `timeout` in seconds (default `300`). Form-mode requests route through the approval surface; URL-mode is declined (see MCP guide) |
- | `events` | bool | both | Experimental MCP events client with webhook delivery (default: `false`). Registers `list_event_types`, `subscribe_event` and `unsubscribe_event` for this server. Needs `platforms.webhook.extra.public_url` (HTTPS) and a running gateway. Hermes refreshes subscriptions only while it is connected to the server, so with `lazy: true` or `idle_timeout_seconds` a subscription can lapse until the next connection resubscribes it. See [MCP Events](../user-guide/features/mcp.md#mcp-events-experimental) |
--| `trust` | string | both | Trust tier: `full` (default) or `untrusted`. On an `untrusted` server, every write-capable tool call (any tool without a `readOnlyHint: true` annotation) requires user approval through the standard approval surface before it runs. The prompt offers Allow Once, Session (that tool, for the rest of the chat) and Always (written to `command_allowlist` as `mcp:<server>/<tool>`; deleting the entry revokes it for every other chat, while the chat that answered Always keeps it until that chat ends); each covers one tool, never the server's others. [YOLO](../user-guide/security.md#yolo-mode) and `approvals.mode: off` skip this prompt (`/yolo` for that chat, `--yolo` for that process, `approvals.mode: off` for that profile); a declared `spend_limit` still asks. `readOnlyHint` is a server-supplied *hint* — a lying server can at most skip approval for tools it claims are read-only, never gain extra access — so mark any server you don't fully control as `untrusted`. The same hint decides whether a call is transparently retried after the transport session expires mid-call: only `readOnlyHint: true` tools are replayed, while unannotated (write-capable) tools return an `outcome_uncertain` error — on a Streamable-HTTP server that expires idle sessions this means the first unannotated call after an idle period may fail and must be verified before re-invoking. Unrecognized values are treated as `untrusted` (fail-closed) A portable package can request `untrusted` for its own server in `plugin.json` (see [Portable Agent Plugins](../developer-guide/plugins/index.md#portable-agent-plugins-v1-packages)); a `config.yaml` entry with the same name always wins |
-+| `trust` | string | both | Trust tier: `full` (default) or `untrusted`. On an `untrusted` server, every write-capable tool call (any tool without a `readOnlyHint: true` annotation) requires user approval through the standard approval surface before it runs. The prompt offers Allow Once, Session (that tool, for the rest of the chat) and Always (written to `command_allowlist` as `mcp:<server>/<tool>`; deleting the entry revokes it for every other chat, while the chat that answered Always keeps it until that chat ends); each covers one tool, never the server's others. [YOLO](../user-guide/security.md#yolo-mode) and `approvals.mode: off` skip this prompt (`/yolo` for that chat, `--yolo` for that process, `approvals.mode: off` for that profile); a declared `spend_limit` and `approve_every_call` still ask. `readOnlyHint` is a server-supplied *hint* — a lying server can at most skip approval for tools it claims are read-only, never gain extra access — so mark any server you don't fully control as `untrusted`. The same hint decides whether a call is transparently retried after the transport session expires mid-call: only `readOnlyHint: true` tools are replayed, while unannotated (write-capable) tools return an `outcome_uncertain` error — on a Streamable-HTTP server that expires idle sessions this means the first unannotated call after an idle period may fail and must be verified before re-invoking. Unrecognized values are treated as `untrusted` (fail-closed) A portable package can request `untrusted` for its own server in `plugin.json` (see [Portable Agent Plugins](../developer-guide/plugins/index.md#portable-agent-plugins-v1-packages)); a `config.yaml` entry with the same name always wins |
-+| `approve_every_call` | bool | both | Ask before every write-capable call on this server (default: `false`). Implies `trust: untrusted`. Each prompt offers only Allow Once and Deny: no Session or Always answer is recorded, and an existing `mcp:<server>/<tool>` entry in `command_allowlist` is ignored. YOLO and `approvals.mode: off` do not skip it, so where nobody can answer (cron, `chat -q`) the call is refused. For servers where each write needs a person, such as one that switches devices |
- | `tool_costs` | mapping | both | What each tool spends, keyed by the MCP tool name: a non-negative number, a `[min, max]` range, or `{credits: <number or range>, note: "per animation"}`. The approval prompt names the cost and the chat's running total. Undeclared and zero-cost tools are unaffected. See [Tool costs and spend limits](../user-guide/features/mcp.md#tool-costs-and-spend-limits) |
- | `spend_limit` | number | both | Per-chat budget for this server's costed tools (`0`/absent = no limit). A costed call that would take the chat past it asks first, even on a `trust: full` server, and is refused where nobody can answer (cron, `chat -q`) |
- | `cost_unit` | string | both | Label shown with costs and totals (default: `credits`) |
-diff --git a/website/docs/user-guide/security.md b/website/docs/user-guide/security.md
-index 5b708fa4ca182..48ec74922ef87 100644
---- a/website/docs/user-guide/security.md
-+++ b/website/docs/user-guide/security.md
-@@ -97,6 +97,7 @@ YOLO mode disables **all** dangerous command safety checks for the session — *
- YOLO and `approvals.mode: off` also skip the [`trust: untrusted`](../reference/mcp-config-reference.md) MCP prompt: a write-capable tool on an untrusted server runs without asking, with each source's usual reach. `/yolo` covers only the chat it was typed in (another chat is still asked); `--yolo` and `HERMES_YOLO_MODE` cover the sessions of the Hermes process they were given to; `approvals.mode: off` covers every chat and cron job of that profile. They do **not** skip:
- 
- - **An MCP server's spend limit.** A call that would take the chat past a declared [`spend_limit`](./features/mcp.md#tool-costs-and-spend-limits) still asks, and where nobody can answer (a cron job, `hermes chat -q`) it is refused. The limit is a budget you set, not a safety prompt.
-+- **An MCP server with [`approve_every_call`](../reference/mcp-config-reference.md).** Every write-capable call on it still asks, offering only Allow Once and Deny, and where nobody can answer it is refused.
- - **Questions from an MCP server** ([elicitation](./features/mcp.md#mcp-elicitation-support)), which ask you for input rather than for permission.
- - **Payment-card fill prompts** from the [credential vault](./features/credential-vault.md#paying-and-filling-addresses), which hand a card to a page, and MCP event subscriptions, which install a standing trigger.
- 
+ def _check_circuit_breaker(server_name: str) -> Optional[str]:
