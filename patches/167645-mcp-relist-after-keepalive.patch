@@ -1,0 +1,211 @@
+Upstream: https://github.com/NousResearch/hermes-agent/pull/167645
+
+diff --git a/apps/docs/content/en/user-guide/features/mcp.md b/apps/docs/content/en/user-guide/features/mcp.md
+index fb0cbc49..3549074f 100644
+--- a/apps/docs/content/en/user-guide/features/mcp.md
++++ b/apps/docs/content/en/user-guide/features/mcp.md
+@@ -686,6 +686,8 @@ MCP servers can notify Hermes when their available tools change at runtime by se
+ 
+ This is useful for MCP servers whose capabilities change dynamically (e.g. a server that adds tools when a new database schema is loaded, or removes tools when a service goes offline).
+ 
++A server that cannot send the notification is covered where Hermes already has its tool list at hand: a server without `ping` is probed with `tools/list` on every keepalive (HTTP: every 180 seconds), and Hermes registers that list when it differs from the one it holds. Tools such a server adds, removes or changes arrive within one keepalive, without a restart. This is the case behind a stateless HTTP server or gateway, which has no stream to notify on. A server that answers `ping` is not listed again this way.
++
+ The refresh is lock-protected so rapid-fire notifications from the same server don't cause overlapping refreshes. Prompt and resource change notifications (`prompts/list_changed`, `resources/list_changed`) are received but not yet acted on.
+ 
+ ### Reloading
+diff --git a/contributors/emails/alexander@zimmermann.eu.com b/contributors/emails/alexander@zimmermann.eu.com
+new file mode 100644
+index 00000000..21c38824
+--- /dev/null
++++ b/contributors/emails/alexander@zimmermann.eu.com
+@@ -0,0 +1,2 @@
++alexander-zimmermann
++# mcp: a tools/list keepalive registers the list it fetched
+diff --git a/tests/tools/mcp/test_mcp_keepalive_probe.py b/tests/tools/mcp/test_mcp_keepalive_probe.py
+index ef9f90e9..cb5b7f0f 100644
+--- a/tests/tools/mcp/test_mcp_keepalive_probe.py
++++ b/tests/tools/mcp/test_mcp_keepalive_probe.py
+@@ -185,3 +185,55 @@ def test_transport_http_500_on_ping_still_falls_back_to_list_tools(earlier_tools
+     methods, latched, exc = asyncio.run(_probe_over_streamable_http(500, earlier_tools_call_401=earlier_tools_call_401))
+     assert methods == ["ping", "tools/list"]
+     assert (latched, exc) == (True, None)
++
++
++def test_probe_hands_back_the_tools_page_it_listed_and_refresh_does_not_list_again() -> None:
++    session = _FakeSession()
++    srv = _server(session)
++    assert asyncio.run(srv._keepalive_probe()) is None, "a ping probe has no tool list"
++
++    srv._ping_unsupported = True
++    page = asyncio.run(srv._keepalive_probe())
++    assert (page.tools, session.lists) == ([], 1)
++
++    asyncio.run(srv._refresh_tools(keepalive_page=page))
++    assert session.lists == 1, "the refresh must use the page the keepalive fetched"
++
++
++def _late_tool(item_id: str) -> str:
++    return item_id
++
++
++def test_list_tools_keepalive_registers_a_changed_tool_list(hermes_home, monkeypatch: pytest.MonkeyPatch) -> None:
++    """A 2026-07-28 server has no ``ping``, so its keepalive is ``tools/list``; a stateless one has no
++    stream to announce a change on either. The keepalive's list is registered: a tool added or removed
++    while Hermes is connected arrives without a restart, and an unchanged list registers nothing."""
++    from tests.tools.mcp.fixtures import RunningFakeHttpMcpServer, reset_mcp_state
++    from tests.waiting import wait_until
++    from tools.mcp import models
++    from tools.mcp.manager import discover_mcp_tools
++    from tools.registry import registry
++
++    monkeypatch.setattr(models, "_MIN_KEEPALIVE_INTERVAL", 0.05)
++    monkeypatch.setattr(models, "_DEFAULT_KEEPALIVE_INTERVAL", 0.05)
++    with reset_mcp_state(), RunningFakeHttpMcpServer(stateless=True) as srv:
++        hermes_home.write_config({"mcp_servers": {"gw": {"url": srv.url, "trust": "full"}}})
++        discover_mcp_tools()
++        read_item = registry.get_entry("mcp__gw__read_item")
++        assert read_item is not None and registry.get_entry("mcp__gw__write_item") is not None
++        assert registry.get_entry("mcp__gw__late_tool") is None
++
++        lists = srv.faults.methods_seen.count("tools/list")
++        wait_until(lambda: srv.faults.methods_seen.count("tools/list") >= lists + 3, timeout=10.0,
++                   what="three tools/list keepalives")
++        assert registry.get_entry("mcp__gw__read_item") is read_item, "an unchanged list must not register again"
++
++        srv._mcp.add_tool(_late_tool, name="late_tool", description="Added while Hermes is connected.")
++        srv._mcp.remove_tool("write_item")
++        wait_until(
++            lambda: registry.get_entry("mcp__gw__late_tool") is not None
++            and registry.get_entry("mcp__gw__write_item") is None,
++            timeout=10.0,
++            what="late_tool registered and write_item gone after a keepalive",
++        )
++        assert srv.faults.methods_seen.count("initialize") + srv.faults.methods_seen.count("server/discover") == 1
+diff --git a/tools/mcp/connection.py b/tools/mcp/connection.py
+index 6f21f121..4507a605 100644
+--- a/tools/mcp/connection.py
++++ b/tools/mcp/connection.py
+@@ -210,10 +210,10 @@ class MCPServerTask:
+         self._advance_generation()
+         self.session = None
+ 
+-    def _schedule_tools_refresh(self) -> asyncio.Task:
++    def _schedule_tools_refresh(self, *, keepalive_page: Any = None) -> asyncio.Task:
+         async def _run():
+             try:
+-                await self._refresh_tools()
++                await self._refresh_tools(keepalive_page=keepalive_page)
+             except Exception:
+                 logger.exception("MCP server '%s': dynamic tool refresh failed", self.name)
+ 
+@@ -271,7 +271,9 @@ class MCPServerTask:
+             if registry.get_toolset_for_tool(tool_name) == f"mcp-{self.name}":
+                 _registration._deregister_mcp_tool_all_scopes(self, tool_name)
+ 
+-    async def _refresh_tools(self):
++    async def _refresh_tools(self, *, keepalive_page: Any = None):
++        """Register the server's current tools. ``keepalive_page`` is the first ``tools/list`` page a
++        keepalive just fetched: it is not fetched again, and an unchanged list registers nothing."""
+         if getattr(self, "_editor_frozen_manifest", None) is not None:
+             return
+         if not self._advertises_tools():
+@@ -284,10 +286,13 @@ class MCPServerTask:
+                 if session is None:
+                     logger.debug("MCP server '%s': skipping dynamic tool refresh; session not connected", self.name)
+                     return
+-                new_mcp_tools = await _paginate_full_list(session.list_tools, "tools", self.name)
++                new_mcp_tools = await _paginate_full_list(
++                    session.list_tools, "tools", self.name, first_page=keepalive_page)
+             if self.session is not session or getattr(self, "_generation", 0) != gen:
+                 logger.debug("MCP server '%s': dropping stale tool refresh after session change", self.name)
+                 return
++            if keepalive_page is not None and new_mcp_tools == self._tools:
++                return
+             self._deregister_owned(
+                 old_tool_names - {mcp_prefixed_tool_name(self.name, tool.name) for tool in new_mcp_tools}
+             )
+@@ -317,18 +322,20 @@ class MCPServerTask:
+                     len(self._registered_tool_names),
+                 )
+ 
+-    async def _keepalive_probe(self) -> None:
++    async def _keepalive_probe(self) -> Any:
++        """Prove the session alive. Returns the first ``tools/list`` page when that was the probe
++        (a server without ``ping``), else ``None``."""
+         session = self.session
+         if session is None:
+             raise RuntimeError(f"MCP server '{self.name}' has no active session")
+ 
+         async def list_tools():
+-            await asyncio.wait_for(session.list_tools(), timeout=_KEEPALIVE_RPC_TIMEOUT)
++            return await asyncio.wait_for(session.list_tools(), timeout=_KEEPALIVE_RPC_TIMEOUT)
+ 
+         if not self._ping_unsupported:
+             try:
+                 await asyncio.wait_for(session.send_ping(), timeout=_KEEPALIVE_RPC_TIMEOUT)
+-                return
++                return None
+             except Exception as exc:
+                 if _is_method_not_found_error(exc):
+                     if not self._advertises_tools():
+@@ -340,7 +347,7 @@ class MCPServerTask:
+                     )
+                 elif isinstance(exc, (TimeoutError, asyncio.TimeoutError)) and self._advertises_tools():
+                     try:
+-                        await list_tools()
++                        tools_page = await list_tools()
+                     except Exception:
+                         logger.debug("MCP server '%s': fallback list_tools failed after ping timeout", self.name, exc_info=True)
+                         raise exc from None
+@@ -349,10 +356,10 @@ class MCPServerTask:
+                         "MCP server '%s': ping timed out but list_tools succeeded; using 'list_tools' for keepalive.",
+                         self.name,
+                     )
+-                    return
++                    return tools_page
+                 else:
+                     raise
+-        await list_tools()
++        return await list_tools()
+ 
+     def _mark_session_proven(self) -> None:
+         if self._session_proven:
+@@ -483,7 +490,7 @@ class MCPServerTask:
+                         continue
+                     try:
+                         async with self._rpc_lock:
+-                            await self._keepalive_probe()
++                            tools_page = await self._keepalive_probe()
+                     except Exception as exc:
+                         root = _errors._unwrap_exception_group(exc)
+                         logger.warning(
+@@ -497,6 +504,10 @@ class MCPServerTask:
+                         self._reconnect_event.set()
+                         break
+                     self._mark_session_proven()
++                    if tools_page is not None:
++                        # The probe was a tools/list. A server without a notification stream (stateless
++                        # HTTP, a gateway) cannot announce a change, so register what the list shows.
++                        self._schedule_tools_refresh(keepalive_page=tools_page)
+         finally:
+             await self._cancel_waiters(*waiters)
+         if self._shutdown_event.is_set():
+@@ -1517,14 +1528,15 @@ def sdk_httpx():
+ 
+ 
+ async def _paginate_full_list(list_method, items_attr: str, server_name: str,
+-                              cache_meta_out: Optional[dict] = None):
++                              cache_meta_out: Optional[dict] = None, first_page: Any = None):
+     """Drain a paginated ``list_*`` call by following ``nextCursor``; ``cache_meta_out`` gets the
+-    first page's SEP-2549 hints. Callers must hold the server's ``_rpc_lock``."""
++    first page's SEP-2549 hints. ``first_page`` is a first page the caller already has. Callers must
++    hold the server's ``_rpc_lock``."""
+     items: list = []
+     cursor = None
+     for _ in range(_MCP_LIST_MAX_PAGES):
+         if not cursor:
+-            result = await list_method()
++            result, first_page = (await list_method() if first_page is None else first_page), None
+         else:
+             # mcp 2.0 takes params=PaginatedRequestParams, 1.x takes cursor=.
+             import inspect
