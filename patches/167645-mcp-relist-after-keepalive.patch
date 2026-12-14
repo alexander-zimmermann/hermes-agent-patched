@@ -1,7 +1,7 @@
 Upstream: https://github.com/NousResearch/hermes-agent/pull/167645
 
 diff --git a/apps/docs/content/en/user-guide/features/mcp.md b/apps/docs/content/en/user-guide/features/mcp.md
-index fb0cbc49..3549074f 100644
+index fb0cbc49df44..3549074f9ac7 100644
 --- a/apps/docs/content/en/user-guide/features/mcp.md
 +++ b/apps/docs/content/en/user-guide/features/mcp.md
 @@ -686,6 +686,8 @@ MCP servers can notify Hermes when their available tools change at runtime by se
@@ -15,14 +15,14 @@ index fb0cbc49..3549074f 100644
  ### Reloading
 diff --git a/contributors/emails/alexander@zimmermann.eu.com b/contributors/emails/alexander@zimmermann.eu.com
 new file mode 100644
-index 00000000..21c38824
+index 000000000000..21c38824d247
 --- /dev/null
 +++ b/contributors/emails/alexander@zimmermann.eu.com
 @@ -0,0 +1,2 @@
 +alexander-zimmermann
 +# mcp: a tools/list keepalive registers the list it fetched
 diff --git a/tests/tools/mcp/test_mcp_keepalive_probe.py b/tests/tools/mcp/test_mcp_keepalive_probe.py
-index ef9f90e9..cb5b7f0f 100644
+index ef9f90e936a2..cb5b7f0fcbc2 100644
 --- a/tests/tools/mcp/test_mcp_keepalive_probe.py
 +++ b/tests/tools/mcp/test_mcp_keepalive_probe.py
 @@ -185,3 +185,55 @@ def test_transport_http_500_on_ping_still_falls_back_to_list_tools(earlier_tools
@@ -82,10 +82,10 @@ index ef9f90e9..cb5b7f0f 100644
 +        )
 +        assert srv.faults.methods_seen.count("initialize") + srv.faults.methods_seen.count("server/discover") == 1
 diff --git a/tools/mcp/connection.py b/tools/mcp/connection.py
-index 6f21f121..4507a605 100644
+index 8b54538f9385..340d0f4d6bbd 100644
 --- a/tools/mcp/connection.py
 +++ b/tools/mcp/connection.py
-@@ -210,10 +210,10 @@ class MCPServerTask:
+@@ -220,10 +220,10 @@ def _mark_stdio_recycled(self, reason: str) -> None:
          self._advance_generation()
          self.session = None
  
@@ -98,7 +98,7 @@ index 6f21f121..4507a605 100644
              except Exception:
                  logger.exception("MCP server '%s': dynamic tool refresh failed", self.name)
  
-@@ -271,7 +271,9 @@ class MCPServerTask:
+@@ -281,7 +281,9 @@ def _deregister_owned(self, tool_names: Iterable[str]) -> None:
              if registry.get_toolset_for_tool(tool_name) == f"mcp-{self.name}":
                  _registration._deregister_mcp_tool_all_scopes(self, tool_name)
  
@@ -109,7 +109,7 @@ index 6f21f121..4507a605 100644
          if getattr(self, "_editor_frozen_manifest", None) is not None:
              return
          if not self._advertises_tools():
-@@ -284,10 +286,13 @@ class MCPServerTask:
+@@ -294,10 +296,13 @@ async def _refresh_tools(self):
                  if session is None:
                      logger.debug("MCP server '%s': skipping dynamic tool refresh; session not connected", self.name)
                      return
@@ -124,7 +124,7 @@ index 6f21f121..4507a605 100644
              self._deregister_owned(
                  old_tool_names - {mcp_prefixed_tool_name(self.name, tool.name) for tool in new_mcp_tools}
              )
-@@ -317,18 +322,20 @@ class MCPServerTask:
+@@ -327,13 +332,15 @@ async def _refresh_tools(self):
                      len(self._registered_tool_names),
                  )
  
@@ -141,25 +141,28 @@ index 6f21f121..4507a605 100644
 +            return await asyncio.wait_for(session.list_tools(), timeout=_KEEPALIVE_RPC_TIMEOUT)
  
          if not self._ping_unsupported:
-             try:
-                 await asyncio.wait_for(session.send_ping(), timeout=_KEEPALIVE_RPC_TIMEOUT)
+             # Fresh per-probe sink: the response hook records this ping's HTTP status under its JSON-RPC id.
+@@ -344,7 +351,7 @@ async def list_tools():
+                     await asyncio.wait_for(session.send_ping(), timeout=_KEEPALIVE_RPC_TIMEOUT)
+                 finally:
+                     _errors._TOOL_CALL_STATUSES.reset(token)
 -                return
 +                return None
              except Exception as exc:
                  if _is_method_not_found_error(exc):
                      if not self._advertises_tools():
-@@ -340,7 +347,7 @@ class MCPServerTask:
-                     )
-                 elif isinstance(exc, (TimeoutError, asyncio.TimeoutError)) and self._advertises_tools():
+@@ -358,7 +365,7 @@ async def list_tools():
+                     # Some hosted servers time out or answer ``ping`` with a generic error while every
+                     # other RPC works; latch onto ``list_tools`` only once it proves the session alive.
                      try:
 -                        await list_tools()
 +                        tools_page = await list_tools()
                      except Exception:
-                         logger.debug("MCP server '%s': fallback list_tools failed after ping timeout", self.name, exc_info=True)
+                         logger.debug("MCP server '%s': fallback list_tools failed after ping error", self.name, exc_info=True)
                          raise exc from None
-@@ -349,10 +356,10 @@ class MCPServerTask:
-                         "MCP server '%s': ping timed out but list_tools succeeded; using 'list_tools' for keepalive.",
+@@ -368,10 +375,10 @@ async def list_tools():
                          self.name,
+                         type(exc).__name__,
                      )
 -                    return
 +                    return tools_page
@@ -170,7 +173,7 @@ index 6f21f121..4507a605 100644
  
      def _mark_session_proven(self) -> None:
          if self._session_proven:
-@@ -483,7 +490,7 @@ class MCPServerTask:
+@@ -502,7 +509,7 @@ async def _wait_for_lifecycle_event(self) -> str:
                          continue
                      try:
                          async with self._rpc_lock:
@@ -179,7 +182,7 @@ index 6f21f121..4507a605 100644
                      except Exception as exc:
                          root = _errors._unwrap_exception_group(exc)
                          logger.warning(
-@@ -497,6 +504,10 @@ class MCPServerTask:
+@@ -516,6 +523,10 @@ async def _wait_for_lifecycle_event(self) -> str:
                          self._reconnect_event.set()
                          break
                      self._mark_session_proven()
@@ -190,7 +193,7 @@ index 6f21f121..4507a605 100644
          finally:
              await self._cancel_waiters(*waiters)
          if self._shutdown_event.is_set():
-@@ -1517,14 +1528,15 @@ def sdk_httpx():
+@@ -1536,14 +1547,15 @@ def sdk_httpx():
  
  
  async def _paginate_full_list(list_method, items_attr: str, server_name: str,
