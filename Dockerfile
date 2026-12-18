@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.29
-FROM nousresearch/hermes-agent:v1.0.6@sha256:31757ca295c4f050a47c2712bf9f2dcb5bc5d0ce3478c9709aa730d81388638b
+FROM nousresearch/hermes-agent:v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
 
 # Hermes runs from its source tree, so the patches go straight into /opt/hermes.
 RUN --mount=type=bind,source=.,target=/src \
