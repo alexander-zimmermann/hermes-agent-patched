@@ -327,7 +327,7 @@ index 7546e749acef6d2a722fa0ef80b8836556bfe3c0..faddba3c970e548b2a0f66d89b3fd79e
  class RetrySafety(str, Enum):
 @@ -57,7 +58,7 @@ def _raw_tool_read_only_hint(server_name: str, tool_name: str) -> bool:
  def _untrusted(server_name: str) -> bool:
-     key = _server_key(server_name)
+     key = _caller_policy_key(server_name)
      trust = _store.trust_levels.get(key)
 -    return (trust if trust is not None else _configured_trust(server_name, key)) == _models._TRUST_UNTRUSTED
 +    return (trust if trust is not None else _configured_trust(server_name, key)) != _models._TRUST_FULL
