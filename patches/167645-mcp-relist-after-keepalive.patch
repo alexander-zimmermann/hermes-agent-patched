@@ -180,7 +180,7 @@ index 8b54538f9385..340d0f4d6bbd 100644
 -                            await self._keepalive_probe()
 +                            tools_page = await self._keepalive_probe()
                      except Exception as exc:
-                         root = _errors._unwrap_exception_group(exc)
+                         root = _unwrap_exception_group(exc)
                          logger.warning(
 @@ -516,6 +523,10 @@ async def _wait_for_lifecycle_event(self) -> str:
                          self._reconnect_event.set()
